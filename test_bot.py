@@ -1,0 +1,51 @@
+import unittest
+from strategy import Planner,distance
+
+class GameTest(unittest.TestCase):
+    def arena(self):
+        return dict(roundId="demo",turnNo=3,cells=[[x,1] for x in range(12)],
+                    walls=[[x,y] for x in range(12) for y in (0,2)],
+                    mice=[dict(id="a",position=[1,1],speed=5,hp=100)],
+                    coins=[[4,1,3]],nextTurnIn=1.5)
+
+    def test_delivery(self):
+        bot=Planner((10,1))
+        a=self.arena()
+        cmd,_=bot.plan(a)
+        self.assertEqual(cmd["mice"][0]["path"][-1],(4,1))
+        a.update(turnNo=4,coins=[])
+        a["mice"][0].update(position=[4,1],pocket={"coins":5})
+        for turn in (4,5):
+            a["turnNo"]=turn
+            move,_=bot.plan(a)
+            path=move["mice"][0]["path"]
+            self.assertLessEqual(len(path),5)
+            p=a["mice"][0]["position"]
+            for q in path:
+                self.assertEqual(distance(p,q),1)
+                p=q
+            a["mice"][0]["position"]=p
+        self.assertEqual(p,(10,1))
+
+    def test_squad(self):
+        a=self.arena()
+        a["mice"] += [dict(id="b",position=[2,1],speed=5,hp=39,pocket={"cheese":1})]
+        move,_=Planner((10,1)).plan(a)
+        self.assertEqual(move["mice"][1],{"id":"b","heal":1})
+        self.assertNotEqual(move["mice"][0]["path"][-1],(2,1))
+
+    def test_dash(self):
+        a=self.arena()
+        a["mice"][0]["facing"]="right"
+        a["enemy"]=[dict(id="rival",position=[3,1],hp=45,facing="right",seenBy=["a"])]
+        move,_=Planner((10,1)).plan(a)
+        cmd=move["mice"][0]
+        self.assertEqual(cmd["target"],"rival")
+        self.assertEqual(cmd["path"],[(2,1),(3,1)])
+
+    def test_reset(self):
+        bot=Planner()
+        bot.plan(self.arena())
+        cmd,_=bot.plan(dict(roundId="next",turnNo=1))
+        self.assertEqual(cmd["mice"],[])
+        self.assertFalse(bot.floor)

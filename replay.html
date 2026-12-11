@@ -1,0 +1,35 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>DatsEscape · Разбор похода</title>
+<style>*{box-sizing:border-box}body{margin:2vw;background:#111917;color:#eef8ec;font:16px system-ui}header,nav,main{display:flex;gap:1em;align-items:center;flex-wrap:wrap}h1{font-size:1.55rem}button,input{accent-color:#69d6a5}button{background:#32473d;color:white;border:0;padding:.6em;cursor:pointer}canvas{width:min(72vw,800px);background:#19221e}aside{max-width:330px}p{line-height:1.5}input[type=range]{width:40vw}small{color:#adc3b7}</style>
+<header><h1>DatsEscape · Разбор похода</h1><input type=file id=file accept=".jsonl"></header>
+<nav><button id=play>▶ Пуск</button><input id=seek type=range min=0 max=0 value=0><output id=turn>Откройте запись JSONL</output></nav>
+<main><canvas id=map width=860 height=700></canvas><aside><p>Зелёные точки — отряд, красные — соперники, золотые — монеты, голубые — сыр. Линии показывают запрошенные маршруты. Оранжевым отмечены ловушки.</p><div id=details></div></aside></main>
+<script>
+let frames=[],timer
+const ctx=map.getContext('2d')
+file.onchange=async()=>{clearInterval(timer);timer=null;play.textContent='▶ Пуск';try{frames=(await file.files[0].text()).trim().split(/\r?\n/).map(JSON.parse);seek.max=frames.length-1;seek.value=0;draw()}catch(e){turn.textContent='Ошибка чтения JSONL'}}
+seek.oninput=draw
+play.onclick=()=>{if(timer){clearInterval(timer);timer=null;play.textContent='▶ Пуск'}else if(frames.length){if(+seek.value===frames.length-1)seek.value=0;play.textContent='Ⅱ Пауза';timer=setInterval(()=>{draw();if(+seek.value===frames.length-1)play.click();else seek.value++},350)}}
+function draw(){
+ const frame=frames[+seek.value];if(!frame)return
+ const {arena:a,move,notes}=frame
+ turn.textContent='Раунд '+a.roundId+' · ход '+a.turnNo+' · HTTP '+(frame.status||'пропуск')
+ const cells=a.cells||[],walls=a.walls||[],mice=a.mice||[]
+ const points=[...cells,...walls,...mice.map(m=>m.position)]
+ ctx.clearRect(0,0,860,700);details.replaceChildren()
+ if(!points.length)return
+ const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys)
+ const s=Math.min(40,850/(Math.max(...xs)-x+1),690/(Math.max(...ys)-y+1))
+ const xy=p=>[5+(p[0]-x+.5)*s,5+(p[1]-y+.5)*s]
+ function tile(p,c,r){const [u,v]=xy(p);ctx.fillStyle=c;ctx.fillRect(u-r*s/2,v-r*s/2,r*s,r*s)}
+ for(const p of cells)tile(p,'#3b4e43',1)
+ for(const p of walls)tile(p,'#829387',.85)
+ for(const [key,c] of Object.entries({coins:'#ffcf52',cheese:'#65cef0',bags:'#ce9bf7',traps:'#ff882f',trapEvents:'#ff882f',enemy:'#ff6262'}))for(const p of a[key]||[])tile(p.position||p,c,.6)
+ for(const [i,m] of mice.entries()){
+ tile(m.position,'#63efa6',.8);const path=move.mice.find(c=>c.id===m.id)?.path||[]
+ ctx.beginPath();ctx.moveTo(...xy(m.position));for(const p of path)ctx.lineTo(...xy(p));ctx.strokeStyle='#e3ffee';ctx.lineWidth=2;ctx.stroke()
+ ctx.fillStyle='black';ctx.font=Math.max(9,s*.6)+'px sans-serif';ctx.fillText(i+1,...xy(m.position))
+ const n=notes.find(n=>n.id===m.id),result=(a.moves||[]).find(v=>v.mouseId===m.id)
+ const el=document.createElement('p');el.textContent='#'+(i+1)+' · '+m.hp+' HP · монет '+(m.pocket?.coins||0)+' · '+(n?.reason||'')+' '+(n?.goal||'')+' · прошлый ход: '+(result?.reason||result?.action||'—');details.append(el)
+ }
+}
+</script></html>
