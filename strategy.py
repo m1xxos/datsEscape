@@ -310,17 +310,23 @@ class Planner:
                 samples=((x+dx,y+dy) for dx in (-3,0,3) for dy in (-3,0,3))
                 unknown_area[q]=sum(s not in self.floor and s not in self.walls for s in samples)
             return unknown_area[q]
+        enemy_positions = {tuple(enemy["position"]) for enemy in a.get("enemy") or []}
         starts = {tuple(m["position"]) for m in mice}
         reserved, goals, commands, notes = set(), set(), [], []
         attacks,attack_ends=self.coordinated_attacks(mice,a.get("enemy") or [],danger,starts)
         reserved.update(attack_ends)
         for m in sorted(mice,key=lambda m: -(m.get("pocket") or {}).get("coins",0)):
             p = tuple(m["position"])
+            occupied = (starts-{p}) | enemy_positions
             speed = m.get("speed",5)
             pocket = m.get("pocket") or {}
             coins, cheese = pocket.get("coins",0), pocket.get("cheese",0)
             gear = m.get("equipment") or {}
             cap = 7 if gear.get("belt") else 5
+            hp=m.get("hp",100)
+            fragile=hp<=75 and not gear.get("cap")
+            critical=hp<=50 and not gear.get("cap")
+            near_ball=any(distance(p,ball)<=10 for ball,_ in self.ball_tracks)
             costs, parents = {p:0}, {}
             queue = [(0,p)]
             choices = []
@@ -330,8 +336,10 @@ class Planner:
                 loot = self.items.get(q,{})
                 gain = 15*min(cap-coins,loot.get("coins",0))
                 if not cheese and loot.get("cheese"):
-                    gain += 22 if m.get("hp",100)<=75 else 8
+                    gain += 34 if critical else 22 if fragile else 8
                 gain += sum(value for item,slot,value in (("boots","boots",22),("belts","belt",10),("armors","armor",7),("caps","cap",6)) if loot.get(item) and not gear.get(slot))
+                if fragile and loot.get("caps"):
+                    gain+=19
                 gain += (2 if coins>=cap else 7)*bool(loot.get("bags"))
                 gain *= max(.1,1-(turn-self.item_seen.get(q,turn))/34)
                 progress = distance(p,center)-distance(q,center)
@@ -367,9 +375,9 @@ class Planner:
                             value /= 1+1.5*wall_line
                             choices.append((value,r,"разведка"))
                         continue
-                    fragile=m.get("hp",100)<=75 and not gear.get("cap")
                     risk=(.8 if fragile or coins else .2) if r not in self.safe_steps else 0
-                    if r in self.ball_lanes and fragile: risk+=1.5
+                    if r in self.ball_lanes and fragile:
+                        risk+=4 if critical or coins else 2
                     nc = cost+1+danger[r]+risk+min(4,self.visits[r])*.2
                     if nc<costs.get(r,math.inf):
                         costs[r],parents[r]=nc,q
@@ -378,8 +386,8 @@ class Planner:
             reason, goal = "осмотр",p
             path = []
             strike = attacks.get(m["id"])
-            fragile_courier=coins and m.get("hp",100)<=75 and not gear.get("cap")
-            if cheese and (m.get("hp",100)<=50 or (fragile_courier and distance(p,center)>speed)):
+            can_evacuate=costs.get(center,math.inf)<=speed
+            if cheese and (hp<=50 or (fragile and (coins or near_ball) and not can_evacuate)):
                 cmd["heal"]=1
                 reason="лечение"
             elif strike:
@@ -408,6 +416,8 @@ class Planner:
                             else:
                                 retreat=max(0,distance(q,center)-distance(p,center))
                                 score=12+2*score-.5*retreat
+                                if critical and protection and short_detour:
+                                    score+=30
                                 if coins>=3 and not (short_detour and (protection or supplies.get("coins"))):
                                     score-=18
                         ranked.append((score,q,r))
@@ -427,7 +437,7 @@ class Planner:
                             if danger[step]>=(32 if m.get("hp",100)<=75 else 40) or (m.get("hp",100)<=50 and step in self.traps and turn>=self.traps[step]):
                                 path=path[:i]
                                 break
-                    while path and path[-1] in (starts-{p})|reserved: path.pop()
+                    while path and (path[-1] in occupied or path[-1] in reserved): path.pop()
                     if path:
                         self.targets[m["id"]]=goal
                         goals.add(goal)
@@ -438,7 +448,7 @@ class Planner:
                     direction = next((name for name,d in DIR.items() if add(p,d) not in self.floor and add(p,d) not in self.walls and (p,add(p,d)) not in self.blocked),None)
                     if direction:
                         q=add(p,DIR[direction])
-                        if q not in reserved and danger[q]<18:
+                        if q not in reserved and q not in occupied and danger[q]<18:
                             path=[q]
                             cmd["path"]=path
                     if not path:

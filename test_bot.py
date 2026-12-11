@@ -150,3 +150,16 @@ class GameTest(unittest.TestCase):
         a.update(turnNo=34,cells=[],bags=[])
         bot.observe(a)
         self.assertNotIn((8,1),bot.items)
+
+    def test_critical_courier_routes_to_nearby_cheese(self):
+        a=self.arena()
+        a["cheese"]=[[3,1]]
+        a["mice"][0].update(hp=25,pocket={"cheese":0,"coins":5})
+        move,_=Planner((50,50)).plan(a)
+        self.assertEqual(move["mice"][0]["path"][-1],(3,1))
+
+    def test_move_cannot_end_on_visible_enemy(self):
+        a=self.arena()
+        a["enemy"]=[dict(id="rival",position=[4,1],hp=100,facing="left",seenBy=["a"])]
+        move,_=Planner((50,50)).plan(a)
+        self.assertNotEqual((move["mice"][0].get("path") or [None])[-1],(4,1))
