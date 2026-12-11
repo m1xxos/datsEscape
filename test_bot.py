@@ -243,3 +243,12 @@ class GameTest(unittest.TestCase):
         move,notes=Planner((10,1)).plan(a)
         self.assertEqual([n["goal"] for n in notes],[(10,1),(10,1)])
         self.assertEqual(len({c["path"][-1] for c in move["mice"]}),2)
+
+    def test_exit_distances_respect_directed_spawn_boundary(self):
+        a=self.arena()
+        b=Planner((7,1))
+        b.observe(a)
+        b.blocked.add(((5,1),(6,1)))
+        distances=b.distances_to_exit((7,1))
+        self.assertNotIn((5,1),distances)
+        self.assertEqual(distances[(6,1)],1)

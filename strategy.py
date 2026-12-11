@@ -293,6 +293,22 @@ class Planner:
         for m in a.get("mice") or []:
             self.previous.setdefault(m["id"],(a["turnNo"],[]))
 
+    def distances_to_exit(self,exit_cell):
+        if exit_cell not in self.floor:
+            return {}
+        distances={exit_cell:0}
+        queue=deque([exit_cell])
+        while queue and len(distances)<12000:
+            q=queue.popleft()
+            for direction in DIR.values():
+                predecessor=add(q,direction)
+                if (predecessor not in self.floor or predecessor in self.walls or
+                        (predecessor,q) in self.blocked or predecessor in distances):
+                    continue
+                distances[predecessor]=distances[q]+1
+                queue.append(predecessor)
+        return distances
+
     def plan(self, a, remaining=900):
         self.observe(a)
         turn=a["turnNo"]
@@ -303,6 +319,7 @@ class Planner:
         bound = max(max(p) for p in self.floor | self.walls)
         anchor = self.current_center(bound)
         center = self.exit_target(anchor)
+        exit_distances=self.distances_to_exit(center)
         # A stranded empty squad keeps all five mice from respawning.
         nearest=min(distance(m["position"],center) for m in mice)
         empty=not any((m.get("pocket") or {}).get("coins") for m in mice)
@@ -421,7 +438,22 @@ class Planner:
             reason, goal = "осмотр",p
             path = []
             strike = attacks.get(m["id"])
-            can_evacuate=costs.get(center,math.inf)<=speed
+            direct_cost=costs.get(center,math.inf)
+            can_evacuate=direct_cost<=speed
+            if center in costs and coins:
+                ranked=[]
+                direct_value=(1+15*coins)/(1+direct_cost/speed)
+                for score,q,r in choices:
+                    added=min(cap-coins,self.items.get(q,{}).get("coins",0))
+                    if r=="добыча" and added and q in exit_distances:
+                        total_cost=costs[q]+exit_distances[q]
+                        if total_cost>remaining*speed:
+                            score=min(score,0)
+                        else:
+                            loot_value=(1+15*(coins+added))/(1+total_cost/speed)
+                            score=max(score*.6,loot_value) if loot_value>=direct_value else min(score,loot_value)
+                    ranked.append((score,q,r))
+                choices=ranked
             if cheese and (hp<=50 or (fragile and (coins or near_ball) and not can_evacuate)):
                 cmd["heal"]=2 if fragile and coins and hp<=25 and cheese>=2 else 1
                 reason="лечение"
