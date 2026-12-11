@@ -138,3 +138,15 @@ class GameTest(unittest.TestCase):
         a["mice"][0].update(hp=75,pocket={"cheese":1,"coins":4})
         move,_=Planner((50,50)).plan(a)
         self.assertEqual(move["mice"][0].get("heal"),1)
+
+    def test_bag_contents_expire_in_fog(self):
+        a=self.arena()
+        a["bags"]=[{"position":[8,1],"coins":3,"cap":1}]
+        bot=Planner()
+        bot.observe(a)
+        self.assertEqual(bot.items[(8,1)]["coins"],3)
+        self.assertEqual(bot.items[(8,1)]["caps"],1)
+        self.assertEqual(bot.items[(8,1)]["bags"],0)
+        a.update(turnNo=34,cells=[],bags=[])
+        bot.observe(a)
+        self.assertNotIn((8,1),bot.items)

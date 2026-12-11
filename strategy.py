@@ -72,6 +72,7 @@ class Planner:
         self.targets = {}
         self.stranded = None
         self.safe_steps = set()
+        self.item_seen = {}
         self.ball_tracks = {}
         self.ball_lanes = set()
 
@@ -201,11 +202,25 @@ class Planner:
         self.observe_balls(a,visible)
         for p in visible:
             self.items.pop(p,None)
+            self.item_seen.pop(p,None)
         for key in ("coins","cheese","boots","belts","armors","caps","bags"):
             for row in a.get(key) or []:
                 pos = tuple(row["position"] if key=="bags" else row[:2])
                 loot = self.items.setdefault(pos,Counter())
                 loot[key] += row[2] if key!="bags" and len(row)>2 else 1
+                self.item_seen[pos]=turn
+        for bag in a.get("bags") or []:
+            pos=tuple(bag["position"])
+            loot=self.items[pos]
+            for item,key in (("coins","coins"),("cheese","cheese"),("belt","belts"),
+                             ("armor","armors"),("cap","caps"),("boots","boots")):
+                loot[key]=max(loot[key],bag.get(item,0))
+            if any(k!="bags" and v for k,v in loot.items()):
+                loot["bags"]=0
+        for p in list(self.items):
+            if turn-self.item_seen[p]>30:
+                del self.items[p]
+                del self.item_seen[p]
         for e in a.get("trapEvents") or []:
             if e["type"] in ("hatch","teleport"):
                 self.traps[tuple(e["position"])] = turn+5
@@ -318,6 +333,7 @@ class Planner:
                     gain += 22 if m.get("hp",100)<=75 else 8
                 gain += sum(value for item,slot,value in (("boots","boots",22),("belts","belt",10),("armors","armor",7),("caps","cap",6)) if loot.get(item) and not gear.get(slot))
                 gain += (2 if coins>=cap else 7)*bool(loot.get("bags"))
+                gain *= max(.1,1-(turn-self.item_seen.get(q,turn))/34)
                 progress = distance(p,center)-distance(q,center)
                 openings = sum(add(q,d) not in self.floor and add(q,d) not in self.walls and (q,add(q,d)) not in self.blocked for d in DIR.values())
                 frontier = openings>0
@@ -390,7 +406,10 @@ class Planner:
                             if coins>=cap and not (short_detour and protection):
                                 score=-30
                             else:
-                                score=12+2*score
+                                retreat=max(0,distance(q,center)-distance(p,center))
+                                score=12+2*score-.5*retreat
+                                if coins>=3 and not (short_detour and (protection or supplies.get("coins"))):
+                                    score-=18
                         ranked.append((score,q,r))
                     choices=ranked
                 choices = [(s*1.35 if q==previous_goal and s>0 else s,q,r) for s,q,r in choices]
