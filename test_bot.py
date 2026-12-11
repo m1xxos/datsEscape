@@ -305,3 +305,14 @@ class GameTest(unittest.TestCase):
         move,notes=Planner((70,70)).plan(a)
         self.assertEqual(notes[0]["reason"],"выход")
         self.assertEqual(len(move["mice"][0]["path"]),5)
+
+    def test_outer_arena_prefers_inward_frontier(self):
+        x,y=426,800
+        floor={(x,n) for n in range(y-4,y+2)} | {(n,y) for n in range(x-18,x+2)}
+        walls={(a+i,b+j) for a,b in floor for i,j in ((-1,0),(1,0),(0,1),(0,-1))
+               if (a+i,b+j) not in floor}
+        walls.difference_update({(x,y-5),(x-19,y)})
+        a=dict(roundId="rim",turnNo=3,size=(823,823),cells=sorted(floor),walls=sorted(walls),
+               mice=[dict(id="scout",position=[x,y],speed=5,hp=100)])
+        action=Planner().plan(a)[0]["mice"][0]
+        self.assertEqual(action["path"][0],(x,y-1))

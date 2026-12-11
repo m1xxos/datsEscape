@@ -390,6 +390,11 @@ class Planner:
                     if x*dx+y*dy>=0: danger[ex+x,ey+y] += 1
         # Isolated gaps beside mapped corridors reveal less than genuine unexplored regions.
         unknown_area={}
+        radial_distances={}
+        def radial(q):
+            if q not in radial_distances:
+                radial_distances[q]=math.dist(q,anchor)
+            return radial_distances[q]
         def information(q):
             if q not in unknown_area:
                 x,y=q
@@ -524,6 +529,7 @@ class Planner:
                 previous_goal = self.targets.get(m["id"])
                 if center not in costs:
                     origin_distance=distance(p,center)
+                    use_radius=self.map_size is not None and radial(p)>min(self.map_size)*.2
                     # On long trips, accept a longer approach to a frontier
                     # that opens a new route toward the exit.
                     approach_weight=.4 if origin_distance>40 else .7
@@ -533,7 +539,10 @@ class Planner:
                     for score,q,r in choices:
                         if r=="разведка":
                             approach=costs[q] if q in costs else costs[parents[q]]+2
-                            progress=distance(p,center)-distance(q,center)
+                            if use_radius:
+                                progress=1.3*(radial(p)-radial(q))
+                            else:
+                                progress=origin_distance-distance(q,center)
                             score=(2 if coins else 1.4)*progress-approach_weight*approach+2*information(q)-3*self.visits[q]
                             if q not in costs:
                                 score-=4*sum(add(q,d) in self.walls for d in DIR.values())

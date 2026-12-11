@@ -43,7 +43,7 @@ def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31):
         for _ in range(4):
             fringe = {add(q,d) for q in fringe if q in floor for d in DIR.values()}-seen
             seen.update(fringe)
-        arena = dict(roundId='bench',turnNo=t,mice=[dict(id='m',position=p,hp=100,speed=5,pocket={'coins':cargo})],
+        arena = dict(roundId='bench',turnNo=t,size=(side,side),mice=[dict(id='m',position=p,hp=100,speed=5,pocket={'coins':cargo})],
                      cells=sorted(seen&floor),walls=sorted(seen-floor),coins=sorted(seen&coins),moves=moves)
         cmd = planner.plan(arena,limit-t)[0]['mice'][0]
         path = cmd.get('path',[])
