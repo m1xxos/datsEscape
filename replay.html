@@ -2,7 +2,7 @@
 <style>*{box-sizing:border-box}body{margin:2vw;background:#111917;color:#eef8ec;font:16px system-ui}header,nav,main{display:flex;gap:1em;align-items:center;flex-wrap:wrap}h1{font-size:1.55rem}button,input{accent-color:#69d6a5}button{background:#32473d;color:white;border:0;padding:.6em;cursor:pointer}canvas{width:min(72vw,800px);background:#19221e}aside{max-width:330px}p{line-height:1.5}input[type=range]{width:40vw}small{color:#adc3b7}</style>
 <header><h1>DatsEscape · Разбор похода</h1><input type=file id=file accept=".jsonl"></header>
 <nav><button id=play>▶ Пуск</button><input id=seek type=range min=0 max=0 value=0><output id=turn>Откройте запись JSONL</output></nav>
-<main><canvas id=map width=860 height=700></canvas><aside><p>Зелёные точки — отряд, красные — соперники, золотые — монеты, голубые — сыр. Линии показывают запрошенные маршруты. Оранжевым отмечены ловушки.</p><div id=details></div></aside></main>
+<main><canvas id=map width=860 height=700></canvas><aside><p>Зелёные точки — отряд, красные — соперники, золотые — монеты, голубые — сыр. Линии показывают запрошенные маршруты. Оранжевым отмечены ловушки.</p><div id=details></div><details id=eventPanel hidden><summary>Журнал сервера</summary><ul id=eventList></ul></details></aside></main>
 <script>
 let frames=[],timer
 const ctx=map.getContext('2d')
@@ -16,6 +16,9 @@ function draw(){
  const cells=a.cells||[],walls=a.walls||[],mice=a.mice||[]
  const points=[...cells,...walls,...mice.map(m=>m.position)]
  ctx.clearRect(0,0,860,700);details.replaceChildren()
+ const events=frame.events||[]
+ eventPanel.hidden=!events.length
+ eventList.replaceChildren(...events.map(e=>{const li=document.createElement('li');li.textContent=e.message;return li}))
  if(!points.length)return
  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys)
  const s=Math.min(40,850/(Math.max(...xs)-x+1),690/(Math.max(...ys)-y+1))
