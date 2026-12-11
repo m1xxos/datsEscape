@@ -477,6 +477,25 @@ class Planner:
                 unknown_area[q]=sum(s not in self.floor and s not in self.walls for s in samples)
             return unknown_area[q]
         enemies = a.get("enemy") or []
+        sight_cache={}
+        def new_view(path,start):
+            end=path[-1]
+            before=path[-2] if len(path)>1 else start
+            direction=(end[0]-before[0],end[1]-before[1])
+            key=end,direction
+            if key not in sight_cache:
+                openings=0
+                for d in (direction,(-direction[1],direction[0]),(direction[1],-direction[0])):
+                    q=end
+                    for _ in range(7):
+                        q=add(q,d)
+                        if q in self.walls: break
+                        if q not in self.floor:
+                            openings+=1
+                            break
+                sight_cache[key]=openings
+            return sight_cache[key]
+
         enemy_positions = {tuple(enemy["position"]) for enemy in enemies}
         starts = {tuple(m["position"]) for m in mice}
         reserved, goals, commands, notes = set(), set(), [], []
@@ -686,6 +705,7 @@ class Planner:
                         adjusted=score-12*max(0,repeats-1)
                         if reason=="разведка":
                             adjusted-=1.1*sum(min(4,recent_walk[step]) for step in path)
+                            adjusted-=2*(3-new_view(path,p))
                         if path[-1] in self.contested and not (goal==center and path[-1]==center):
                             adjusted-=2.5*(self.contested[path[-1]]-turn+1)
                         if protect_cargo:
