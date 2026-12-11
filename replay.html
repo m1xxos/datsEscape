@@ -2,7 +2,7 @@
 <style>*{box-sizing:border-box}body{margin:2vw;background:#111917;color:#eef8ec;font:16px system-ui}header,nav,main{display:flex;gap:1em;align-items:center;flex-wrap:wrap}h1{font-size:1.55rem}button,input{accent-color:#69d6a5}button{background:#32473d;color:white;border:0;padding:.6em;cursor:pointer}canvas{width:min(72vw,800px);background:#19221e}aside{max-width:330px}p{line-height:1.5}input[type=range]{width:40vw}small{color:#adc3b7}</style>
 <header><h1>DatsEscape · Разбор похода</h1><input type=file id=file accept=".jsonl"></header>
 <nav><button id=play>▶ Пуск</button><input id=seek type=range min=0 max=0 value=0><output id=turn>Откройте запись JSONL</output></nav>
-<main><canvas id=map width=860 height=700></canvas><aside><p>Зелёные точки — отряд, красные — соперники, золотые — монеты, голубые — сыр. Линии показывают запрошенные маршруты. Оранжевым отмечены ловушки.</p><div id=details></div><details id=eventPanel hidden><summary>Журнал сервера</summary><ul id=eventList></ul></details></aside></main>
+<main><canvas id=map width=860 height=700></canvas><aside><p>Зелёные точки — отряд, красные — соперники, золотые — монеты, голубые — сыр. Линии показывают запрошенные маршруты. Оранжевым отмечены ловушки.</p><p id=exitInfo hidden></p><div id=details></div><details id=eventPanel hidden><summary>Журнал сервера</summary><ul id=eventList></ul></details></aside></main>
 <script>
 let frames=[],timer
 const ctx=map.getContext('2d')
@@ -19,6 +19,12 @@ function draw(){
  const events=frame.events||[]
  eventPanel.hidden=!events.length
  eventList.replaceChildren(...events.map(e=>{const li=document.createElement('li');li.textContent=e.message;return li}))
+ const estimate=notes.find(n=>n.center)
+ const candidate=estimate?.exitCandidate||estimate?.center
+ exitInfo.hidden=!estimate
+ if(estimate){
+  exitInfo.textContent='Оценка центра '+estimate.center.join(', ')+' · проверяемая клетка '+candidate.join(', ')
+ }
  if(!points.length)return
  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys)
  const s=Math.min(40,850/(Math.max(...xs)-x+1),690/(Math.max(...ys)-y+1))
@@ -26,6 +32,12 @@ function draw(){
  function tile(p,c,r){const [u,v]=xy(p);ctx.fillStyle=c;ctx.fillRect(u-r*s/2,v-r*s/2,r*s,r*s)}
  for(const p of cells)tile(p,'#3b4e43',1)
  for(const p of walls)tile(p,'#829387',.85)
+ if(candidate){
+  const [u,v]=xy(candidate)
+  ctx.strokeStyle='#e7aeff'
+  ctx.lineWidth=2
+  ctx.strokeRect(u-s/2,v-s/2,s,s)
+ }
  for(const [key,c] of Object.entries({coins:'#ffcf52',cheese:'#65cef0',bags:'#ce9bf7',traps:'#ff882f',trapEvents:'#ff882f',enemy:'#ff6262'}))for(const p of a[key]||[])tile(p.position||p,c,.6)
  for(const [i,m] of mice.entries()){
  tile(m.position,'#63efa6',.8);const path=move.mice.find(c=>c.id===m.id)?.path||[]
@@ -33,6 +45,19 @@ function draw(){
  ctx.fillStyle='black';ctx.font=Math.max(9,s*.6)+'px sans-serif';ctx.fillText(i+1,...xy(m.position))
  const n=notes.find(n=>n.id===m.id),result=(a.moves||[]).find(v=>v.mouseId===m.id)
  const el=document.createElement('p');el.textContent='#'+(i+1)+' · '+m.hp+' HP · монет '+(m.pocket?.coins||0)+' · '+(n?.reason||'')+' '+(n?.goal||'')+' · прошлый ход: '+(result?.reason||result?.action||'—');details.append(el)
+ if(n?.alternatives?.length){
+  const menu=document.createElement('details'), label=document.createElement('summary')
+  label.textContent='Другие цели мыши '+(i+1)
+  menu.append(label)
+  const list=document.createElement('ul')
+  for(const [score,point,reason] of n.alternatives){
+   const item=document.createElement('li')
+   item.textContent=point.join(', ')+' · '+reason+' · оценка '+score
+   list.append(item)
+  }
+  menu.append(list)
+  details.append(menu)
+ }
  }
 }
 </script></html>
