@@ -308,6 +308,34 @@ class Planner:
         for m in a.get("mice") or []:
             self.previous.setdefault(m["id"],(a["turnNo"],[]))
 
+    def route_to_exit(self,start,exit_cell,danger,distances):
+        if start not in distances:
+            return []
+        best={start:0}
+        parents={}
+        queue=[(distances[start],0,start)]
+        while queue and len(best)<6000:
+            _,negative_cost,position=heapq.heappop(queue)
+            cost=-negative_cost
+            if cost!=best[position]:
+                continue
+            if position==exit_cell:
+                route=[]
+                while position!=start:
+                    route.append(position)
+                    position=parents[position]
+                return route[::-1]
+            for direction in DIR.values():
+                step=add(position,direction)
+                if step not in distances or (position,step) in self.blocked:
+                    continue
+                new_cost=cost+1+danger[step]
+                if new_cost<best.get(step,math.inf):
+                    best[step]=new_cost
+                    parents[step]=position
+                    heapq.heappush(queue,(new_cost+distances[step],-new_cost,step))
+        return []
+
     def distances_to_exit(self,exit_cell):
         if exit_cell not in self.floor:
             return {}
@@ -334,10 +362,11 @@ class Planner:
         bound = max(max(p) for p in self.floor | self.walls)
         anchor = self.current_center(bound)
         center = self.exit_target(anchor)
-        exit_distances=self.distances_to_exit(center)
+        carrying=any((m.get("pocket") or {}).get("coins") for m in mice)
+        exit_distances=self.distances_to_exit(center) if carrying else {}
         # A stranded empty squad keeps all five mice from respawning.
         nearest=min(distance(m["position"],center) for m in mice)
-        empty=not any((m.get("pocket") or {}).get("coins") for m in mice)
+        empty=not carrying
         if len(mice)<=2 and empty and nearest>100 and remaining>90:
             ids=frozenset(m["id"] for m in mice)
             if self.stranded is None or self.stranded[0]!=ids or nearest<self.stranded[2]-12:
@@ -454,6 +483,16 @@ class Planner:
                     if nc<costs.get(r,math.inf):
                         costs[r],parents[r]=nc,q
                         heapq.heappush(queue,(nc,r))
+            delivery=[]
+            if coins and center not in costs and (center not in goals or exit_distances.get(p,0)>speed):
+                delivery=self.route_to_exit(p,center,danger,exit_distances)
+                if delivery:
+                    cost=sum(1+danger[step] for step in delivery)
+                    costs[center]=cost
+                    score=(1+15*coins)/(1+cost/speed)
+                    if coins>=cap or remaining<25:
+                        score=1000-cost/speed
+                    choices.append((score,center,"выход"))
             cmd = {"id":m["id"]}
             reason, goal = "осмотр",p
             path = []
@@ -530,12 +569,15 @@ class Planner:
                 for score,goal,reason in sorted(choices,reverse=True):
                     if score<=best_path_score:
                         break
-                    path=[]
-                    q=goal
-                    while q!=p:
-                        path.append(q)
-                        q=parents[q]
-                    path=path[::-1][:speed]
+                    if goal==center and delivery:
+                        path=delivery[:speed]
+                    else:
+                        path=[]
+                        q=goal
+                        while q!=p:
+                            path.append(q)
+                            q=parents[q]
+                        path=path[::-1][:speed]
                     if not gear.get("cap"):
                         for i,step in enumerate(path):
                             # A ball hits on any intersection. Cutting the prefix

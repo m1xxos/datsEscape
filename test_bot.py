@@ -294,3 +294,14 @@ class GameTest(unittest.TestCase):
         a["mice"][0]["position"]=[2,1]
         cmd,_=bot.plan(a)
         self.assertNotEqual(cmd["mice"][0]["path"][-1],(1,1))
+
+    def test_delivery_search_can_reach_beyond_local_search(self):
+        side=71
+        a=self.arena()
+        a["cells"]=[[x,y] for x in range(side) for y in range(side)]
+        a["walls"]=[]
+        a["coins"]=[]
+        a["mice"][0].update(position=[0,0],pocket={"coins":5})
+        move,notes=Planner((70,70)).plan(a)
+        self.assertEqual(notes[0]["reason"],"выход")
+        self.assertEqual(len(move["mice"][0]["path"]),5)
