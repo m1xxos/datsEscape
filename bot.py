@@ -17,7 +17,9 @@ def main():
     parser.add_argument("--round-turns",type=int,default=900)
     parser.add_argument("--replay",type=Path,default=Path("runs")/f"{time.time_ns()}.jsonl")
     parser.add_argument("--resume",nargs="+",type=Path,help="записи тренировок в хронологическом порядке")
+    parser.add_argument("--turns",type=int,help="остановиться после указанного числа записанных ходов")
     args = parser.parse_args()
+    if args.turns is not None and args.turns<1: parser.error("--turns должно быть положительным")
     token = os.environ.get("DATS_TOKEN") or getpass.getpass("Токен DatsEscape: ")
     host = "games.datsteam.dev" if args.final else "games-test.datsteam.dev"
     conn = http.client.HTTPSConnection(host,timeout=4)
@@ -54,6 +56,7 @@ def main():
                 bot.restore(json.loads(line))
     args.replay.parent.mkdir(parents=True,exist_ok=True)
     seen=None
+    frames=0
     with args.replay.open("x",buffering=1) as log:
         print(host,args.replay,flush=True)
         while True:
@@ -69,9 +72,11 @@ def main():
                     seen=key
                     move,notes=bot.plan(a,args.round_turns-a["turnNo"])
                     status,result=(0,{})
-                    if move["mice"] and max(time.monotonic(),last+.35)<deadline:
+                    if (move["mice"] or move.get("recall")) and max(time.monotonic(),last+.35)<deadline:
                         status,result=request("POST","/api/move",move)
                     log.write(json.dumps(dict(arena=a,move=move,notes=notes,status=status,result=result))+"\n")
+                    frames+=1
+                    if frames==args.turns: break
                     if status!=200 and move["mice"]: print(key,status,result,flush=True)
                 time.sleep(max(0,deadline+.015-time.monotonic()))
             except (OSError,http.client.HTTPException) as e:

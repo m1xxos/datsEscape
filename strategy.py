@@ -60,6 +60,7 @@ class Planner:
         self.last_turn = None
         self.observed = Counter()
         self.targets = {}
+        self.stranded = None
 
     def coordinated_attacks(self, mice, enemies, danger, starts):
         """Collect legal approaches, then reserve the cheapest lethal group."""
@@ -183,6 +184,19 @@ class Planner:
         # Assume nonnegative coordinates and a square enclosing the circular maze.
         bound = max(max(p) for p in self.floor | self.walls)
         center = self.override or estimate_center(self.spawns,bound)
+        # A stranded empty squad keeps all five mice from respawning.
+        nearest=min(distance(m["position"],center) for m in mice)
+        empty=not any((m.get("pocket") or {}).get("coins") for m in mice)
+        if len(mice)<=2 and empty and nearest>100 and remaining>90:
+            ids=frozenset(m["id"] for m in mice)
+            if self.stranded is None or self.stranded[0]!=ids or nearest<self.stranded[2]-12:
+                self.stranded=ids,turn,nearest
+            elif turn-self.stranded[1]>=25:
+                self.stranded=None
+                return dict(roundId=self.round,turnNo=turn,mice=[],recall=True),[
+                    dict(id=m["id"],reason="отзыв",center=center,goal=center,alternatives=[]) for m in mice]
+        else:
+            self.stranded=None
         danger = Counter()
         for e in a.get("traps") or []:
             if not e.get("active",True): continue

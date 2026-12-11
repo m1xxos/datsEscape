@@ -90,3 +90,13 @@ class GameTest(unittest.TestCase):
     def test_benchmark_failed_delivery(self):
         from benchmark import trial
         self.assertGreater(trial(4)[0],15)
+
+    def test_stranded_recall_keeps_cargo(self):
+        for coins,expected in [(0,True),(1,False)]:
+            a=self.arena()
+            a["mice"][0]["pocket"]={"coins":coins}
+            b=Planner((150,150))
+            for t in range(26):
+                a["turnNo"]=t
+                move,_=b.plan(a,300)
+            self.assertEqual(bool(move.get("recall")),expected)
