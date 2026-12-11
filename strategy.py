@@ -73,6 +73,7 @@ class Planner:
         self.stranded = None
         self.safe_steps = set()
         self.item_seen = {}
+        self.recent_positions = {}
         self.ball_tracks = {}
         self.ball_lanes = set()
 
@@ -232,6 +233,8 @@ class Planner:
             p = tuple(m["position"])
             self.floor.add(p)
             self.visits[p] += 1
+            trail=self.recent_positions.setdefault(m["id"],deque(maxlen=12))
+            trail.append(p)
         for move in a.get("moves") or []:
             prev = self.previous.get(move["mouseId"])
             if prev and prev[0]==turn-1:
@@ -423,7 +426,12 @@ class Planner:
                         ranked.append((score,q,r))
                     choices=ranked
                 choices = [(s*1.35 if q==previous_goal and s>0 else s,q,r) for s,q,r in choices]
-                for _,goal,reason in sorted(choices,reverse=True):
+                trail=Counter(self.recent_positions[m["id"]])
+                best_path_score=-math.inf
+                best_path=None
+                for score,goal,reason in sorted(choices,reverse=True):
+                    if score<=best_path_score:
+                        break
                     path=[]
                     q=goal
                     while q!=p:
@@ -439,9 +447,19 @@ class Planner:
                                 break
                     while path and (path[-1] in occupied or path[-1] in reserved): path.pop()
                     if path:
-                        self.targets[m["id"]]=goal
-                        goals.add(goal)
-                        break
+                        repeats=trail[path[-1]]
+                        # Score the actual stop. A blocked or truncated route can
+                        # return to the same tile even with different goals.
+                        adjusted=score-12*max(0,repeats-1)
+                        if adjusted>best_path_score:
+                            best_path_score=adjusted
+                            best_path=path,goal,reason
+                if best_path:
+                    path,goal,reason=best_path
+                    self.targets[m["id"]]=goal
+                    goals.add(goal)
+                else:
+                    path=[]
                 if path:
                     cmd["path"]=path
                 else:

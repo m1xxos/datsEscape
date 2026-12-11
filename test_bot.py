@@ -163,3 +163,14 @@ class GameTest(unittest.TestCase):
         a["enemy"]=[dict(id="rival",position=[4,1],hp=100,facing="left",seenBy=["a"])]
         move,_=Planner((50,50)).plan(a)
         self.assertNotEqual((move["mice"][0].get("path") or [None])[-1],(4,1))
+
+    def test_move_leaves_repeated_stop(self):
+        a=self.arena()
+        bot=Planner((50,50))
+        for turn in range(10):
+            a["turnNo"]=turn
+            a["mice"][0]["position"]=[4,1] if turn%2==0 else [1,1]
+            bot.observe(a)
+        a["turnNo"]=10
+        action=bot.plan(a)[0]["mice"][0]
+        self.assertEqual(action["path"][-1],(6,1))
