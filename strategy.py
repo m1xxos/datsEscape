@@ -147,17 +147,29 @@ class Planner:
                     path.append(q)
                     q=parents[q]
                 path.reverse()
-                dot=sum(v*w for v,w in zip(facing,DIR.get(enemy.get("facing"),(0,0))))
-                damage={1:50,0:30,-1:20}[dot]
-                candidates.append((mid,stop,path,damage,len(path)>reach))
+                candidates.append((mid,stop,path,facing,len(path)>reach))
+            enemy_hp=enemy.get("hp",100)
+            enemy_pocket=enemy.get("pocket") or {}
+            armor=bool((enemy.get("equipment") or {}).get("armor"))
+            current_facing=DIR.get(enemy.get("facing"),(0,0))
+
+            def damage_against(team,facing):
+                blows=[{1:50,0:30,-1:20}[dx*facing[0]+dy*facing[1]]
+                       for _,_,_,(dx,dy),_ in team]
+                return sum(blows)-(max(blows) if armor else 0)
+
             for n in range(1,len(candidates)+1):
                 for team in combinations(candidates,n):
                     if len({c[1] for c in team})!=n: continue
-                    damage=sum(c[3] for c in team)
-                    if (enemy.get("equipment") or {}).get("armor"):
-                        damage-=max(c[3] for c in team)
-                    if damage<enemy.get("hp",100): continue
+                    if damage_against(team,current_facing)<enemy_hp: continue
+                    minimum_damage=min(damage_against(team,direction) for direction in DIR.values())
+                    healable=min(100,enemy_hp+50*enemy_pocket.get("cheese",0))
                     cost=sum(1+len(c[2])*.05+c[4]*.4 for c in team)
+                    cost-=.2*min(5,enemy_pocket.get("coins",0))
+                    if minimum_damage>=healable:
+                        cost-=1.1
+                    if not enemy.get("dashCooldown"):
+                        cost+=.25
                     groups.append((cost,enemy["id"],target,team))
         attacks,ends,claimed={},set(),set()
         for _,eid,target,team in sorted(groups,key=lambda row:row[0]):

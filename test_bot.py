@@ -333,3 +333,13 @@ class GameTest(unittest.TestCase):
         a.update(turnNo=8,moves=[])
         bot.observe(a)
         self.assertFalse(bot.contested)
+
+    def test_lethal_dash_prioritizes_enemy_carrying_coins(self):
+        a=self.arena()
+        a["mice"][0]["facing"]="right"
+        a["enemy"]=[
+            dict(id="empty",position=[4,1],hp=20,facing="right",seenBy=["a"]),
+            dict(id="laden",position=[6,1],hp=20,facing="right",seenBy=["a"],pocket={"coins":4}),
+        ]
+        move,_=Planner((50,1)).plan(a)
+        self.assertEqual(move["mice"][0]["target"],"laden")
