@@ -5,10 +5,9 @@ import statistics
 from strategy import DIR, Planner, add, distance
 
 
-def trial(seed, planner_type=Planner, limit=140, center_error=(0,0)):
+def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31):
     rng = random.Random(seed)
-    side = 31
-    start, exit_cell = (1, 1), (15, 15)
+    start, exit_cell = (1, 1), (side//2, side//2)
     floor = {start}
     stack = [start]
     while stack:
@@ -25,11 +24,15 @@ def trial(seed, planner_type=Planner, limit=140, center_error=(0,0)):
             stack.append(dest)
         else:
             stack.pop()
-    for _ in range(70):
+    for _ in range(round(70*(side/31)**2)):
         x,y = rng.randrange(1,side-1),rng.randrange(1,side-1)
         if ((x-1,y) in floor and (x+1,y) in floor) or ((x,y-1) in floor and (x,y+1) in floor):
             floor.add((x,y))
-    coins = set(rng.sample(sorted(floor-{start,exit_cell}),32))
+    # For even-valued centers, carve a single connecting cell if needed.
+    floor.add(exit_cell)
+    if not any(add(exit_cell,d) in floor for d in DIR.values()):
+        floor.add(add(exit_cell,(1,0)))
+    coins = set(rng.sample(sorted(floor-{start,exit_cell}),round(32*(side/31)**2)))
     planner = planner_type(add(exit_cell,center_error))
     p = start
     cargo = score = arrived = 0
@@ -66,8 +69,12 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--seeds',type=int,default=10)
     parser.add_argument('--start',type=int,default=0)
+    parser.add_argument('--side',type=int,default=31)
+    parser.add_argument('--turn-limit',type=int,default=140)
     parser.add_argument('--center-error',nargs=2,type=int,default=(0,0),metavar=('DX','DY'))
     args=parser.parse_args()
-    outcomes=[trial(seed,center_error=args.center_error) for seed in range(args.start,args.start+args.seeds)]
+    if args.side<31 or args.side%2==0: parser.error('--side must be odd and at least 31')
+    if args.seeds<1 or args.turn_limit<1: parser.error('--seeds and --turn-limit must be positive')
+    outcomes=[trial(seed,limit=args.turn_limit,center_error=args.center_error,side=args.side) for seed in range(args.start,args.start+args.seeds)]
     print('scores:',[score for score,_ in outcomes])
     print('mean:',statistics.mean(score for score,_ in outcomes),'evacuations:',sum(n for _,n in outcomes))

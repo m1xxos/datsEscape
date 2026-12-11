@@ -339,6 +339,8 @@ class Planner:
             fragile=hp<=75 and not gear.get("cap")
             critical=hp<=50 and not gear.get("cap")
             near_ball=any(distance(p,ball)<=10 for ball,_ in self.ball_tracks)
+            protect_cargo=critical and coins>0 and not cheese
+            has_scout=any(other["id"]!=m["id"] and other.get("hp",100)>75 for other in mice)
             costs, parents = {p:0}, {}
             queue = [(0,p)]
             choices = []
@@ -387,9 +389,11 @@ class Planner:
                             value /= 1+1.5*wall_line
                             choices.append((value,r,"разведка"))
                         continue
-                    risk=(.8 if fragile or coins else .2) if r not in self.safe_steps else 0
+                    risk=0
+                    if r not in self.safe_steps:
+                        risk=3 if protect_cargo else .8 if fragile or coins else .2
                     if r in self.ball_lanes and fragile:
-                        risk+=4 if critical or coins else 2
+                        risk+=10 if protect_cargo else 4 if critical or coins else 2
                     nc = cost+1+danger[r]+risk+min(4,self.visits[r])*.2
                     if nc<costs.get(r,math.inf):
                         costs[r],parents[r]=nc,q
@@ -468,6 +472,9 @@ class Planner:
                         # Score the actual stop. A blocked or truncated route can
                         # return to the same tile even with different goals.
                         adjusted=score-12*max(0,repeats-1)
+                        if protect_cargo:
+                            new_steps=sum(step not in self.safe_steps for step in path)
+                            adjusted-=(5 if has_scout else 2)*new_steps
                         if not coins and reason=="разведка":
                             adjusted-=1.25*sum(min(2,scout_steps[step]) for step in path)
                         if adjusted>best_path_score:

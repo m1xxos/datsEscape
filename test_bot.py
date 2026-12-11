@@ -194,3 +194,15 @@ class GameTest(unittest.TestCase):
         a["turnNo"]+=1
         self.assertEqual(bot.plan(a)[1][0]["center"],(455,455))
         self.assertEqual(Planner((20,30)).plan(a)[1][0]["center"],(20,30))
+
+    def test_injured_courier_prefers_traveled_route(self):
+        a=self.arena()
+        a["coins"]=[]
+        a["mice"][0].update(position=[4,1],hp=25,pocket={"coins":4})
+        a["cells"] += [[4,0],[4,-1],[5,-1],[6,-1]]
+        a["walls"]=[p for p in a["walls"] if p!=[4,0]]
+        bot=Planner((50,1))
+        bot.observe(a)
+        bot.safe_steps.update((x,1) for x in range(5,12))
+        path=bot.plan(a)[0]["mice"][0]["path"]
+        self.assertEqual(path[0],(5,1))
