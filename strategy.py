@@ -65,6 +65,7 @@ class Planner:
         self.round = rid
         self.floor, self.walls, self.traps = set(), set(), {}
         self.map_size = None
+        self.had_mice = False
         self.visits, self.items, self.spawns = Counter(), {}, set()
         self.previous = {}
         self.blocked = set()
@@ -248,7 +249,9 @@ class Planner:
         for e in a.get("trapEvents") or []:
             if e["type"] in ("hatch","teleport"):
                 self.traps[tuple(e["position"])] = turn+5
-        fresh = len(mice)==5 and all(m.get("hp")==100 and m.get("facing")=="up" for m in mice)
+        fresh = (not self.had_mice and len(mice)==5 and
+                 all(m.get("hp")==100 and not m.get("immunityTurns") for m in mice))
+        self.had_mice=bool(mice)
         if fresh and max(distance(mice[0]["position"],m["position"]) for m in mice)<=6:
             self.spawns.add(tuple(round(sum(m["position"][i] for m in mice)/5) for i in (0,1)))
         ball_hits={e["mouseId"] for e in a.get("trapEvents") or [] if e["type"]=="ball" and "mouseId" in e}
@@ -377,7 +380,8 @@ class Planner:
                 if q==center:
                     reward = 1+15*coins + (32 if coins and remaining<25 else 0)
                     reason = "выход"
-                if q!=p and q not in goals and (gain or frontier or q==center):
+                shared_exit = q==center and coins and cost>speed
+                if q!=p and (q not in goals or shared_exit) and (gain or frontier or q==center):
                     spread = min((distance(q,g) for g in goals),default=10)
                     score = (reward-min(16,3*self.visits[q])-max(0,5-spread))/(1+cost/speed)
                     if q==center and (coins>=cap or (coins and remaining<25)):
@@ -428,6 +432,10 @@ class Planner:
             else:
                 previous_goal = self.targets.get(m["id"])
                 if center not in costs:
+                    origin_distance=distance(p,center)
+                    # On long trips, accept a longer approach to a frontier
+                    # that opens a new route toward the exit.
+                    approach_weight=.4 if origin_distance>40 else .7
                     # Rank borders by geographic progress minus approach cost. A nearby
                     # blind wall must not keep pulling a full courier away from the exit.
                     ranked=[]
@@ -435,7 +443,7 @@ class Planner:
                         if r=="разведка":
                             approach=costs[q] if q in costs else costs[parents[q]]+2
                             progress=distance(p,center)-distance(q,center)
-                            score=(2 if coins else 1.4)*progress-.7*approach+2*information(q)-3*self.visits[q]
+                            score=(2 if coins else 1.4)*progress-approach_weight*approach+2*information(q)-3*self.visits[q]
                             if q not in costs:
                                 score-=4*sum(add(q,d) in self.walls for d in DIR.values())
                         elif r=="добыча":

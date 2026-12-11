@@ -223,3 +223,23 @@ class GameTest(unittest.TestCase):
         a["mice"][0].update(hp=25,pocket={"cheese":2,"coins":4})
         move,_=Planner((50,50)).plan(a)
         self.assertEqual(move["mice"][0]["heal"],2)
+
+    def test_respawn_sample_excludes_group_movement(self):
+        a=self.arena()
+        a["mice"]=[dict(id=str(i),position=[i+1,1],hp=100,facing="up") for i in range(5)]
+        bot=Planner()
+        bot.observe(a)
+        a["turnNo"]+=1
+        for mouse in a["mice"]:
+            mouse["position"][0]+=3
+        bot.observe(a)
+        self.assertEqual(bot.spawns,{(3,1)})
+
+    def test_carriers_share_remote_exit_goal(self):
+        a=self.arena()
+        a["coins"]=[]
+        a["mice"][0]["pocket"]={"coins":5}
+        a["mice"].append(dict(id="b",position=[2,1],speed=5,hp=100,pocket={"coins":5}))
+        move,notes=Planner((10,1)).plan(a)
+        self.assertEqual([n["goal"] for n in notes],[(10,1),(10,1)])
+        self.assertEqual(len({c["path"][-1] for c in move["mice"]}),2)
