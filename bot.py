@@ -3,7 +3,9 @@ import getpass
 import http.client
 import json
 import os
+import subprocess
 import sys
+from urllib.request import getproxies, proxy_bypass
 import time
 from pathlib import Path
 from strategy import Planner
@@ -18,11 +20,25 @@ def main():
     token = os.environ.get("DATS_TOKEN") or getpass.getpass("Токен DatsEscape: ")
     host = "games.datsteam.dev" if args.final else "games-test.datsteam.dev"
     conn = http.client.HTTPSConnection(host,timeout=4)
+    via_proxy = bool(getproxies().get("https")) and not proxy_bypass(host)
     last = -10
     def request(method,path,data=None):
         nonlocal last
         time.sleep(max(0,last+.35-time.monotonic()))
         last=time.monotonic()
+        if via_proxy:
+            args = ["curl","--silent","--show-error","--max-time","5","-H","@-",
+                    "--write-out","\n%{http_code}",f"https://{host}{path}"]
+            if data is not None:
+                args.extend(["-H","Content-Type: application/json","--data-binary",json.dumps(data)])
+            response = subprocess.run(args,input=f"X-Auth-Token: {token}\n",text=True,
+                                      capture_output=True)
+            if response.returncode:
+                raise OSError(response.stderr.strip())
+            raw,status = response.stdout.rsplit("\n",1)
+            if status in ("401","403"): raise SystemExit("Проверьте токен")
+            try: return int(status),json.loads(raw)
+            except ValueError: return int(status),{}
         conn.request(method,path,body=json.dumps(data) if data else None,
                      headers={"X-Auth-Token":token,"Content-Type":"application/json"})
         response=conn.getresponse()
@@ -55,7 +71,7 @@ def main():
                 time.sleep(max(0,deadline+.015-time.monotonic()))
             except (OSError,http.client.HTTPException) as e:
                 conn.close()
-                print(type(e).__name__,file=sys.stderr)
+                print(type(e).__name__,str(e),file=sys.stderr)
                 time.sleep(1)
 
 if __name__=="__main__":
