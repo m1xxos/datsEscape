@@ -149,6 +149,10 @@ class GameTest(unittest.TestCase):
         self.assertEqual(bot.items[(8,1)]["bags"],0)
         a.update(turnNo=34,cells=[],bags=[])
         bot.observe(a)
+        self.assertEqual(bot.items[(8,1)],{"caps":1})
+        self.assertEqual(bot.items[(4,1)]["coins"],3)
+        a["turnNo"]=84
+        bot.observe(a)
         self.assertNotIn((8,1),bot.items)
 
     def test_critical_courier_routes_to_nearby_cheese(self):

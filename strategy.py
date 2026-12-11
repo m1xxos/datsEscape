@@ -241,10 +241,15 @@ class Planner:
         self.observed.update(visible)
         self.walls.update(coords(a.get("walls") or []))
         self.observe_balls(a,visible)
-        for p in visible:
+        item_groups=("coins","cheese","boots","belts","armors","caps","bags")
+        observed_items={
+            tuple(row["position"] if key=="bags" else row[:2])
+            for key in item_groups for row in a.get(key) or []
+        }
+        for p in visible | observed_items:
             self.items.pop(p,None)
             self.item_seen.pop(p,None)
-        for key in ("coins","cheese","boots","belts","armors","caps","bags"):
+        for key in item_groups:
             for row in a.get(key) or []:
                 pos = tuple(row["position"] if key=="bags" else row[:2])
                 loot = self.items.setdefault(pos,Counter())
@@ -258,8 +263,14 @@ class Planner:
                 loot[key]=max(loot[key],bag.get(item,0))
             if any(k!="bags" and v for k,v in loot.items()):
                 loot["bags"]=0
-        for p in list(self.items):
-            if turn-self.item_seen[p]>30:
+        for p,loot in list(self.items.items()):
+            age=turn-self.item_seen[p]
+            if age<=30:
+                continue
+            supplies={key:loot[key] for key in ("cheese","caps") if loot.get(key)}
+            if supplies and age<=80:
+                self.items[p]=Counter(supplies)
+            else:
                 del self.items[p]
                 del self.item_seen[p]
         for e in a.get("trapEvents") or []:
@@ -434,18 +445,21 @@ class Planner:
                 if cost!=costs[q]: continue
                 loot = self.items.get(q,{})
                 gain = 15*min(cap-coins,loot.get("coins",0))
+                age=turn-self.item_seen.get(q,turn)
+                survival_gain=0
                 if not cheese and loot.get("cheese"):
-                    gain += 42 if critical else 26 if fragile else 8
+                    value=42 if critical else 26 if fragile else 8
+                    survival_gain+=value*max(.15,1-age/(100 if critical else 34))
                 gain += sum(value for item,slot,value in (("boots","boots",22),("belts","belt",10),("armors","armor",7),("caps","cap",6)) if loot.get(item) and not gear.get(slot))
                 if fragile and loot.get("caps"):
-                    gain+=19
+                    survival_gain+=19*max(.15,1-age/(100 if critical else 34))
                 if loot.get("bags"):
                     if not self.visits[q]:
                         missing_priority_gear=not gear.get("boots") or not gear.get("cap")
                         gain += 15 if missing_priority_gear or critical else 7
                     else:
                         gain += 2
-                gain *= max(.1,1-(turn-self.item_seen.get(q,turn))/34)
+                gain = gain*max(.1,1-age/34)+survival_gain
                 progress = distance(p,center)-distance(q,center)
                 openings = sum(add(q,d) not in self.floor and add(q,d) not in self.walls and (q,add(q,d)) not in self.blocked for d in DIR.values())
                 frontier = openings>0
@@ -552,7 +566,7 @@ class Planner:
                                 score-=4*sum(add(q,d) in self.walls for d in DIR.values())
                         elif r=="добыча":
                             supplies=self.items.get(q,{})
-                            short_detour=costs[q]<=speed*2
+                            short_detour=costs[q]<=speed*(4 if critical else 2)
                             protection=(not cheese and supplies.get("cheese")) or (not gear.get("cap") and supplies.get("caps"))
                             if critical and supplies.get("bags") and not self.visits[q]:
                                 protection=True
