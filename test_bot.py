@@ -125,3 +125,16 @@ class GameTest(unittest.TestCase):
         a.update(turnNo=5,cells=[[13,1]])
         b.observe(a)
         self.assertFalse(b.ball_tracks)
+
+    def test_exit_search_skips_disproved_cell(self):
+        bot=Planner()
+        a=self.arena()
+        bot.observe(a)
+        bot.visits[(5,1)]=1
+        self.assertIn(bot.exit_target((5,1)),[(4,1),(6,1)])
+
+    def test_courier_heals_above_fifty(self):
+        a=self.arena()
+        a["mice"][0].update(hp=75,pocket={"cheese":1,"coins":4})
+        move,_=Planner((50,50)).plan(a)
+        self.assertEqual(move["mice"][0].get("heal"),1)

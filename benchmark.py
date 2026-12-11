@@ -5,7 +5,7 @@ import statistics
 from strategy import DIR, Planner, add, distance
 
 
-def trial(seed, planner_type=Planner, limit=140):
+def trial(seed, planner_type=Planner, limit=140, center_error=(0,0)):
     rng = random.Random(seed)
     side = 31
     start, exit_cell = (1, 1), (15, 15)
@@ -30,7 +30,7 @@ def trial(seed, planner_type=Planner, limit=140):
         if ((x-1,y) in floor and (x+1,y) in floor) or ((x,y-1) in floor and (x,y+1) in floor):
             floor.add((x,y))
     coins = set(rng.sample(sorted(floor-{start,exit_cell}),32))
-    planner = planner_type(exit_cell)
+    planner = planner_type(add(exit_cell,center_error))
     p = start
     cargo = score = arrived = 0
     moves = []
@@ -66,7 +66,8 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--seeds',type=int,default=10)
     parser.add_argument('--start',type=int,default=0)
+    parser.add_argument('--center-error',nargs=2,type=int,default=(0,0),metavar=('DX','DY'))
     args=parser.parse_args()
-    outcomes=[trial(seed) for seed in range(args.start,args.start+args.seeds)]
+    outcomes=[trial(seed,center_error=args.center_error) for seed in range(args.start,args.start+args.seeds)]
     print('scores:',[score for score,_ in outcomes])
     print('mean:',statistics.mean(score for score,_ in outcomes),'evacuations:',sum(n for _,n in outcomes))

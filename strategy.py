@@ -83,6 +83,24 @@ class Planner:
                 return center
         return estimate_center(self.spawns,bound)
 
+    def exit_target(self,center):
+        if center not in self.walls and not self.visits[center] and any(add(center,d) not in self.walls for d in DIR.values()):
+            return center
+        # The API gives ordinary floor coordinates even near the exit. A cell
+        # occupied by a live mouse after movement cannot have evacuated it.
+        cx,cy=center
+        for radius in range(1,17):
+            ring=[]
+            for dx in range(-radius,radius+1):
+                dy=radius-abs(dx)
+                ring.append((cx+dx,cy+dy))
+                if dy: ring.append((cx+dx,cy-dy))
+            candidates=[p for p in ring if p not in self.walls and not self.visits[p]
+                        and (p in self.floor or any(add(p,d) in self.floor for d in DIR.values()))]
+            if candidates:
+                return min(candidates,key=lambda p:(p not in self.floor,p))
+        return center
+
     def coordinated_attacks(self, mice, enemies, danger, starts):
         """Collect legal approaches, then reserve the cheapest lethal group."""
         groups = []
@@ -239,7 +257,8 @@ class Planner:
             return {"roundId":self.round,"turnNo":turn,"mice":[]}, []
         # Assume nonnegative coordinates and a square enclosing the circular maze.
         bound = max(max(p) for p in self.floor | self.walls)
-        center = self.current_center(bound)
+        anchor = self.current_center(bound)
+        center = self.exit_target(anchor)
         # A stranded empty squad keeps all five mice from respawning.
         nearest=min(distance(m["position"],center) for m in mice)
         empty=not any((m.get("pocket") or {}).get("coins") for m in mice)
@@ -295,7 +314,8 @@ class Planner:
                 if cost!=costs[q]: continue
                 loot = self.items.get(q,{})
                 gain = 15*min(cap-coins,loot.get("coins",0))
-                gain += (6 if cheese==0 else 0)*bool(loot.get("cheese"))
+                if not cheese and loot.get("cheese"):
+                    gain += 22 if m.get("hp",100)<=75 else 8
                 gain += sum(value for item,slot,value in (("boots","boots",22),("belts","belt",10),("armors","armor",7),("caps","cap",6)) if loot.get(item) and not gear.get(slot))
                 gain += (2 if coins>=cap else 7)*bool(loot.get("bags"))
                 progress = distance(p,center)-distance(q,center)
@@ -342,7 +362,8 @@ class Planner:
             reason, goal = "осмотр",p
             path = []
             strike = attacks.get(m["id"])
-            if cheese and m.get("hp",100)<=50:
+            fragile_courier=coins and m.get("hp",100)<=75 and not gear.get("cap")
+            if cheese and (m.get("hp",100)<=50 or (fragile_courier and distance(p,center)>speed)):
                 cmd["heal"]=1
                 reason="лечение"
             elif strike:
@@ -363,7 +384,10 @@ class Planner:
                             if q not in costs:
                                 score-=4*sum(add(q,d) in self.walls for d in DIR.values())
                         elif r=="добыча":
-                            if coins>=cap and not (m.get("hp",100)<=50 and not cheese):
+                            supplies=self.items.get(q,{})
+                            short_detour=costs[q]<=speed*2
+                            protection=(not cheese and supplies.get("cheese")) or (not gear.get("cap") and supplies.get("caps"))
+                            if coins>=cap and not (short_detour and protection):
                                 score=-30
                             else:
                                 score=12+2*score
@@ -403,6 +427,6 @@ class Planner:
             reserved.add(path[-1] if path else p)
             self.previous[m["id"]]=(turn,path)
             commands.append(cmd)
-            notes.append(dict(id=m["id"],goal=goal,reason=reason,center=center,
+            notes.append(dict(id=m["id"],goal=goal,reason=reason,center=anchor,exitCandidate=center,
                               alternatives=[(round(v,1),q,r) for v,q,r in sorted(choices,reverse=True)[:3]]))
         return {"roundId":self.round,"turnNo":turn,"mice":commands},notes
