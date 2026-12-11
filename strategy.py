@@ -1,7 +1,8 @@
 """Round-local map and risk-aware multi-mouse planner."""
-from collections import Counter
+from collections import Counter, deque
 import heapq
 import math
+from itertools import combinations
 
 DIR = {"up": (0,-1), "down": (0,1), "left": (-1,0), "right": (1,0)}
 
@@ -33,6 +34,16 @@ def estimate_center(spawns, bound):
         det=xx*yy-xy*xy
         if det>0 and det>.008*(xx+yy)**2 and (xx+yy)/n>(bound*.15)**2:
             return round(mx+(bx*yy-by*xy)/det),round(my+(by*xx-bx*xy)/det)
+    if n>=2:
+        # On an origin-aligned square map all rim spawns should have similar
+        # distance from (c,c). Their perpendicular bisectors constrain c.
+        sums=[x+y for x,y in spawns]
+        if max(sums)-min(sums)>max(35,bound*.12):
+            avg=sum(sums)/n
+            variance=sum((x+y-avg)**2 for x,y in spawns)
+            c=round(sum((x+y-avg)*(x*x+y*y) for x,y in spawns)/(2*variance))
+            if bound*.45<c<bound:
+                return c,c
     return bound//2,bound//2
 
 class Planner:
@@ -47,14 +58,74 @@ class Planner:
         self.previous = {}
         self.blocked = set()
         self.last_turn = None
+        self.observed = Counter()
+        self.targets = {}
 
-    def plan(self, a, remaining=900):
+    def coordinated_attacks(self, mice, enemies, danger, starts):
+        """Collect legal approaches, then reserve the cheapest lethal group."""
+        groups = []
+        for enemy in enemies:
+            if enemy.get("immunityTurns"): continue
+            target = tuple(enemy["position"])
+            candidates = []
+            for m in mice:
+                pocket = m.get("pocket") or {}
+                mid = m["id"]
+                if mid not in (enemy.get("seenBy") or []) or m.get("dashCooldown") or pocket.get("coins"): continue
+                if m.get("hp",100)<=50 and pocket.get("cheese"): continue
+                facing = DIR.get(m.get("facing"))
+                if not facing: continue
+                stop = (target[0]-facing[0],target[1]-facing[1])
+                p = tuple(m["position"])
+                reach = m.get("speed",5)+3
+                limit = reach+3*bool(pocket.get("cheese"))
+                if stop not in self.floor or stop in starts-{p} or distance(p,stop)>limit: continue
+                parents={p:None}
+                queue=deque([(p,0)])
+                while queue and stop not in parents:
+                    q,n=queue.popleft()
+                    if n>=limit: continue
+                    for d in DIR.values():
+                        r=add(q,d)
+                        if r not in self.floor or r in parents or (q,r) in self.blocked or danger[r]>=18: continue
+                        parents[r]=q
+                        queue.append((r,n+1))
+                if stop not in parents: continue
+                path=[]
+                q=stop
+                while q!=p:
+                    path.append(q)
+                    q=parents[q]
+                path.reverse()
+                dot=sum(v*w for v,w in zip(facing,DIR.get(enemy.get("facing"),(0,0))))
+                damage={1:50,0:30,-1:20}[dot]
+                candidates.append((mid,stop,path,damage,len(path)>reach))
+            for n in range(1,len(candidates)+1):
+                for team in combinations(candidates,n):
+                    if len({c[1] for c in team})!=n: continue
+                    damage=sum(c[3] for c in team)
+                    if (enemy.get("equipment") or {}).get("armor"):
+                        damage-=max(c[3] for c in team)
+                    if damage<enemy.get("hp",100): continue
+                    cost=sum(1+len(c[2])*.05+c[4]*.4 for c in team)
+                    groups.append((cost,enemy["id"],target,team))
+        attacks,ends,claimed={},set(),set()
+        for _,eid,target,team in sorted(groups,key=lambda row:row[0]):
+            if eid in claimed or any(mid in attacks or stop in ends for mid,stop,*_ in team): continue
+            claimed.add(eid)
+            for mid,stop,path,_,boost in team:
+                attacks[mid]=(eid,path,target,boost)
+                ends.add(stop)
+        return attacks,ends
+
+    def observe(self, a):
         if self.round != a["roundId"]:
             self.reset(a["roundId"])
         turn = a["turnNo"]
         mice = a.get("mice") or []
         visible = coords(a.get("cells") or [])
         self.floor.update(visible)
+        self.observed.update(visible)
         self.walls.update(coords(a.get("walls") or []))
         for p in visible:
             self.items.pop(p,None)
@@ -66,21 +137,47 @@ class Planner:
         for e in a.get("trapEvents") or []:
             if e["type"] in ("hatch","teleport"):
                 self.traps[tuple(e["position"])] = turn+5
+        fresh = len(mice)==5 and all(m.get("hp")==100 and m.get("facing")=="up" for m in mice)
+        if fresh and max(distance(mice[0]["position"],m["position"]) for m in mice)<=6:
+            self.spawns.add(tuple(round(sum(m["position"][i] for m in mice)/5) for i in (0,1)))
+        ball_hits={e["mouseId"] for e in a.get("trapEvents") or [] if e["type"]=="ball" and "mouseId" in e}
         for m in mice:
             p = tuple(m["position"])
             self.floor.add(p)
             self.visits[p] += 1
-            if not self.previous and self.last_turn == turn-1:
-                self.spawns.add(p)
         for move in a.get("moves") or []:
             prev = self.previous.get(move["mouseId"])
             if prev and prev[0]==turn-1:
                 path = prev[1]
                 n = move.get("steps",0)
+                reason=move.get("reason")
+                if reason=="trap" and move["mouseId"] not in ball_hits:
+                    self.traps[tuple(move["position"])]=turn+5
+                if reason=="teleport" and 0<n<=len(path):
+                    self.traps[tuple(path[n-1])]=turn+5
                 if n<len(path) and move.get("reason") in ("wall","border","spawn"):
-                    self.blocked.add((tuple(move["position"]),tuple(path[n])))
+                    obstacle=tuple(path[n])
+                    self.blocked.add((tuple(move["position"]),obstacle))
+                    if move["reason"] in ("wall","border"):
+                        self.walls.add(obstacle)
         self.previous = {}
         self.last_turn = turn
+    def restore(self, frame):
+        a=frame["arena"]
+        self.observe(a)
+        if frame.get("status")==200:
+            for cmd in frame["move"]["mice"]:
+                path=cmd.get("path",[])
+                if cmd.get("target"): path=path[:-1]
+                self.previous[cmd["id"]]=(a["turnNo"],path)
+        # Keep stationary IDs even when the network missed a turn.
+        for m in a.get("mice") or []:
+            self.previous.setdefault(m["id"],(a["turnNo"],[]))
+
+    def plan(self, a, remaining=900):
+        self.observe(a)
+        turn=a["turnNo"]
+        mice=a.get("mice") or []
         if not mice:
             return {"roundId":self.round,"turnNo":turn,"mice":[]}, []
         # Assume nonnegative coordinates and a square enclosing the circular maze.
@@ -108,8 +205,18 @@ class Planner:
             for x in range(-reach,reach+1):
                 for y in range(-reach+abs(x),reach-abs(x)+1):
                     if x*dx+y*dy>=0: danger[ex+x,ey+y] += 1
+        # Isolated gaps beside mapped corridors reveal less than genuine unexplored regions.
+        unknown_area={}
+        def information(q):
+            if q not in unknown_area:
+                x,y=q
+                samples=((x+dx,y+dy) for dx in (-3,0,3) for dy in (-3,0,3))
+                unknown_area[q]=sum(s not in self.floor and s not in self.walls for s in samples)
+            return unknown_area[q]
         starts = {tuple(m["position"]) for m in mice}
         reserved, goals, commands, notes = set(), set(), [], []
+        attacks,attack_ends=self.coordinated_attacks(mice,a.get("enemy") or [],danger,starts)
+        reserved.update(attack_ends)
         for m in sorted(mice,key=lambda m: -(m.get("pocket") or {}).get("coins",0)):
             p = tuple(m["position"])
             speed = m.get("speed",5)
@@ -127,17 +234,25 @@ class Planner:
                 gain = 15*min(cap-coins,loot.get("coins",0))
                 gain += (6 if cheese==0 else 0)*bool(loot.get("cheese"))
                 gain += sum(value for item,slot,value in (("boots","boots",22),("belts","belt",10),("armors","armor",7),("caps","cap",6)) if loot.get(item) and not gear.get(slot))
-                gain += 7*bool(loot.get("bags"))
+                gain += (2 if coins>=cap else 7)*bool(loot.get("bags"))
                 progress = distance(p,center)-distance(q,center)
-                frontier = any(add(q,d) not in self.floor and add(q,d) not in self.walls and (q,add(q,d)) not in self.blocked for d in DIR.values())
-                reward = gain + 6*frontier + max(-20,min(24,progress))*(1.4 if coins else .8)
+                openings = sum(add(q,d) not in self.floor and add(q,d) not in self.walls and (q,add(q,d)) not in self.blocked for d in DIR.values())
+                frontier = openings>0
+                discovery = (6+2*openings)/(1+.15*self.observed[q]) if frontier else 0
+                reward = gain + discovery + max(-20,min(24,progress))*(1.4 if coins else .8)
                 reason = "добыча" if gain else "разведка"
                 if q==center:
                     reward = 1+15*coins + (32 if coins and remaining<25 else 0)
                     reason = "выход"
-                if q!=p and q not in goals and (gain or frontier or progress>0 or q==center):
+                if q!=p and q not in goals and (gain or frontier or q==center):
                     spread = min((distance(q,g) for g in goals),default=10)
-                    score = (reward-3*self.visits[q]-max(0,5-spread))/(1+cost/speed)
+                    score = (reward-min(16,3*self.visits[q])-max(0,5-spread))/(1+cost/speed)
+                    if q==center and (coins>=cap or (coins and remaining<25)):
+                        score = 1000-cost/speed
+                    elif q==center and coins:
+                        score = (1+15*coins)/(1+cost/speed)
+                    elif not gain and not frontier and self.visits[q]:
+                        score -= 3
                     choices.append((score,q,reason))
                 for d in DIR.values():
                     r = add(q,d)
@@ -145,7 +260,12 @@ class Planner:
                     if r not in self.floor:
                         if r not in self.walls and r not in goals and r not in parents:
                             parents[r]=q
-                            value=(5+.8*(distance(p,center)-distance(r,center)))/(1+(cost+2)/speed)
+                            value=(7+max(-4,min(20,.8*(distance(p,center)-distance(r,center)))))/(1+(cost+2)/speed)
+                            # A blind step alongside a continuous wall often hits its next tile.
+                            flank=(-d[1],d[0])
+                            opposite=(-flank[0],-flank[1])
+                            wall_line=sum(add(r,side) in self.walls for side in (flank,opposite))
+                            value /= 1+1.5*wall_line
                             choices.append((value,r,"разведка"))
                         continue
                     nc = cost+1+danger[r]+min(4,self.visits[r])*.2
@@ -155,26 +275,7 @@ class Planner:
             cmd = {"id":m["id"]}
             reason, goal = "осмотр",p
             path = []
-            strike = None
-            if not m.get("dashCooldown") and not coins:
-                dx,dy = DIR.get(m.get("facing"),(0,0))
-                for enemy in a.get("enemy") or []:
-                    if m["id"] not in (enemy.get("seenBy") or []) or enemy.get("immunityTurns") or (enemy.get("equipment") or {}).get("armor"):
-                        continue
-                    target=tuple(enemy["position"])
-                    stop=(target[0]-dx,target[1]-dy)
-                    if stop not in costs or stop in reserved or stop in starts-{p}: continue
-                    dot=sum(v*w for v,w in zip((dx,dy),DIR.get(enemy.get("facing"),(0,0))))
-                    if enemy.get("hp",100) > {1:50,0:30,-1:20}[dot]: continue
-                    route=[]
-                    q=stop
-                    while q!=p:
-                        route.append(q)
-                        q=parents[q]
-                    reach=speed+3
-                    if any(danger[q]>=18 for q in route) or len(route)>reach+3*bool(cheese): continue
-                    strike=(enemy["id"],route[::-1],target,len(route)>reach)
-                    break
+            strike = attacks.get(m["id"])
             if cheese and m.get("hp",100)<=50:
                 cmd["heal"]=1
                 reason="лечение"
@@ -183,6 +284,26 @@ class Planner:
                 cmd.update(target=target_id,path=path+[goal],boost=boost)
                 reason="добивание"
             else:
+                previous_goal = self.targets.get(m["id"])
+                if center not in costs:
+                    # Rank borders by geographic progress minus approach cost. A nearby
+                    # blind wall must not keep pulling a full courier away from the exit.
+                    ranked=[]
+                    for score,q,r in choices:
+                        if r=="разведка":
+                            approach=costs[q] if q in costs else costs[parents[q]]+2
+                            progress=distance(p,center)-distance(q,center)
+                            score=(2 if coins else 1.4)*progress-.7*approach+2*information(q)-3*self.visits[q]
+                            if q not in costs:
+                                score-=4*sum(add(q,d) in self.walls for d in DIR.values())
+                        elif r=="добыча":
+                            if coins>=cap and not (m.get("hp",100)<=50 and not cheese):
+                                score=-30
+                            else:
+                                score=12+2*score
+                        ranked.append((score,q,r))
+                    choices=ranked
+                choices = [(s*1.35 if q==previous_goal and s>0 else s,q,r) for s,q,r in choices]
                 for _,goal,reason in sorted(choices,reverse=True):
                     path=[]
                     q=goal
@@ -190,8 +311,16 @@ class Planner:
                         path.append(q)
                         q=parents[q]
                     path=path[::-1][:speed]
+                    if not gear.get("cap"):
+                        for i,step in enumerate(path):
+                            # A ball hits on any intersection. Cutting the prefix
+                            # is necessary even when the destination itself is safe.
+                            if danger[step]>=40 or (m.get("hp",100)<=50 and step in self.traps and turn>=self.traps[step]):
+                                path=path[:i]
+                                break
                     while path and path[-1] in (starts-{p})|reserved: path.pop()
                     if path:
+                        self.targets[m["id"]]=goal
                         goals.add(goal)
                         break
                 if path:
@@ -200,7 +329,7 @@ class Planner:
                     direction = next((name for name,d in DIR.items() if add(p,d) not in self.floor and add(p,d) not in self.walls and (p,add(p,d)) not in self.blocked),None)
                     if direction:
                         q=add(p,DIR[direction])
-                        if q not in reserved:
+                        if q not in reserved and danger[q]<18:
                             path=[q]
                             cmd["path"]=path
                     if not path:

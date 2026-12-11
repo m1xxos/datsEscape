@@ -16,6 +16,7 @@ def main():
     parser.add_argument("--center",nargs=2,type=int,metavar=("X","Y"))
     parser.add_argument("--round-turns",type=int,default=900)
     parser.add_argument("--replay",type=Path,default=Path("runs")/f"{time.time_ns()}.jsonl")
+    parser.add_argument("--resume",nargs="+",type=Path,help="записи тренировок в хронологическом порядке")
     args = parser.parse_args()
     token = os.environ.get("DATS_TOKEN") or getpass.getpass("Токен DatsEscape: ")
     host = "games.datsteam.dev" if args.final else "games-test.datsteam.dev"
@@ -47,6 +48,10 @@ def main():
         try: return response.status,json.loads(raw)
         except ValueError: return response.status,{}
     bot=Planner(tuple(args.center) if args.center else None)
+    for source in args.resume or []:
+        with source.open() as recording:
+            for line in recording:
+                bot.restore(json.loads(line))
     args.replay.parent.mkdir(parents=True,exist_ok=True)
     seen=None
     with args.replay.open("x",buffering=1) as log:

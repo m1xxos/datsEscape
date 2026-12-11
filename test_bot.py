@@ -49,3 +49,44 @@ class GameTest(unittest.TestCase):
         cmd,_=bot.plan(dict(roundId="next",turnNo=1))
         self.assertEqual(cmd["mice"],[])
         self.assertFalse(bot.floor)
+
+    def test_group_hit_and_armor(self):
+        a=self.arena()
+        a["cells"].append([3,0])
+        a["mice"][0]["facing"]="right"
+        a["mice"].append(dict(id="b",position=[3,0],facing="down",hp=100,speed=5))
+        enemy=dict(id="rival",position=[3,1],hp=80,facing="right",seenBy=["a","b"])
+        a["enemy"]=[enemy]
+        move,_=Planner((10,1)).plan(a)
+        self.assertEqual([cmd.get("target") for cmd in move["mice"]],["rival","rival"])
+        enemy["equipment"]={"armor":1}
+        move,_=Planner((10,1)).plan(a)
+        self.assertFalse(any("target" in cmd for cmd in move["mice"]))
+
+    def test_restore_trap_from_server_result(self):
+        a=self.arena()
+        bot=Planner()
+        bot.restore(dict(arena=a,status=200,move=dict(mice=[dict(id="a",path=[[2,1],[3,1]])])))
+        a.update(turnNo=4,moves=[dict(mouseId="a",steps=1,reason="teleport",position=[8,1])])
+        bot.observe(a)
+        self.assertEqual(bot.traps,{(2,1):9})
+        a.update(turnNo=5,moves=[dict(mouseId="a",reason="trap",steps=1,position=[7,1])],
+                 trapEvents=[dict(type="ball",mouseId="a",position=[7,1])])
+        bot.observe(a)
+        self.assertNotIn((7,1),bot.traps)
+
+    def test_rim_center(self):
+        from strategy import estimate_center
+        self.assertEqual(estimate_center({(100,50),(20,90)},100),(50,50))
+
+    def test_ball_crossing_on_courier_path(self):
+        a=self.arena()
+        a["cells"]=[[x,1] for x in range(1,11)]
+        a["traps"]=[dict(position=[5,0],type="ball",active=True,facing="down")]
+        a["mice"][0]["pocket"]={"coins":5}
+        cmd=Planner((9,1)).plan(a)[0]["mice"][0]
+        self.assertNotIn((5,1),cmd.get("path",[]))
+
+    def test_benchmark_failed_delivery(self):
+        from benchmark import trial
+        self.assertGreater(trial(4)[0],15)
