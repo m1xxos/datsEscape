@@ -183,3 +183,14 @@ class GameTest(unittest.TestCase):
         commands=Planner((30,30)).plan(a)[0]["mice"]
         self.assertTrue(all(c.get("path") for c in commands))
         self.assertFalse(set(commands[0]["path"]) & set(commands[1]["path"]))
+
+    def test_map_dimensions_anchor_first_turn(self):
+        a=self.arena()
+        a["size"]=[911,911]
+        bot=Planner()
+        move,notes=bot.plan(a)
+        self.assertEqual(notes[0]["center"],(455,455))
+        del a["size"]
+        a["turnNo"]+=1
+        self.assertEqual(bot.plan(a)[1][0]["center"],(455,455))
+        self.assertEqual(Planner((20,30)).plan(a)[1][0]["center"],(20,30))

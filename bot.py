@@ -26,12 +26,16 @@ def main():
     conn = http.client.HTTPSConnection(host,timeout=4)
     via_proxy = bool(getproxies().get("https")) and not proxy_bypass(host)
     last = -10
-    def request(method,path,data=None):
+    def request(method,path,data=None,timeout=None):
         nonlocal last
         time.sleep(max(0,last+.35-time.monotonic()))
         last=time.monotonic()
+        if timeout is not None:
+            conn.timeout=timeout
+            if conn.sock is not None:
+                conn.sock.settimeout(timeout)
         if via_proxy:
-            args = ["curl","--silent","--show-error","--max-time","5","-H","@-",
+            args = ["curl","--silent","--show-error","--max-time",str(timeout if timeout is not None else 5),"-H","@-",
                     "--write-out","\n%{http_code}",f"https://{host}{path}"]
             if data is not None:
                 args.extend(["-H","Content-Type: application/json","--data-binary",json.dumps(data)])
@@ -43,6 +47,10 @@ def main():
             if status in ("401","403"): raise SystemExit("Проверьте токен")
             try: return int(status),json.loads(raw)
             except ValueError: return int(status),{}
+        if timeout is None:
+            conn.timeout=4
+            if conn.sock is not None:
+                conn.sock.settimeout(4)
         conn.request(method,path,body=json.dumps(data) if data else None,
                      headers={"X-Auth-Token":token,"Content-Type":"application/json"})
         response=conn.getresponse()
@@ -79,10 +87,11 @@ def main():
                         status,result=request("POST","/api/move",move)
                     events=[]
                     due=not last_log_turn or key[0]!=last_log_turn[0] or key[1]-last_log_turn[1]>=20
-                    if args.events and due and deadline-max(time.monotonic(),last+.35)>.5:
+                    log_budget=deadline-max(time.monotonic(),last+.35)-.1
+                    if args.events and due and log_budget>.5:
                         last_log_turn=key
                         try:
-                            log_status,entries=request("GET","/api/logs")
+                            log_status,entries=request("GET","/api/logs",timeout=log_budget)
                             if log_status==200 and isinstance(entries,list):
                                 current={(e.get("time"),e.get("message")) for e in entries}
                                 events=[e for e in entries if (e.get("time"),e.get("message")) not in recent_events]

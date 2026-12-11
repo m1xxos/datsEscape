@@ -64,6 +64,7 @@ class Planner:
                 self.rim_model=center,sum(radii)/len(radii)
         self.round = rid
         self.floor, self.walls, self.traps = set(), set(), {}
+        self.map_size = None
         self.visits, self.items, self.spawns = Counter(), {}, set()
         self.previous = {}
         self.blocked = set()
@@ -79,6 +80,9 @@ class Planner:
 
     def current_center(self,bound):
         if self.override: return self.override
+        if self.map_size:
+            width,height=self.map_size
+            return (width-1)//2,(height-1)//2
         if self.rim_model and self.spawns:
             center,radius=self.rim_model
             if all(abs(math.dist(center,p)-radius)<8 for p in self.spawns):
@@ -196,6 +200,9 @@ class Planner:
             self.reset(a["roundId"])
         turn = a["turnNo"]
         mice = a.get("mice") or []
+        size=a.get("size")
+        if isinstance(size,(tuple,list)) and len(size)==2 and all(type(n) is int and n>0 for n in size):
+            self.map_size=tuple(size)
         visible = coords(a.get("cells") or [])
         self.floor.update(visible)
         self.observed.update(visible)
@@ -368,7 +375,7 @@ class Planner:
                     choices.append((score,q,reason))
                 for d in DIR.values():
                     r = add(q,d)
-                    if (q,r) in self.blocked: continue
+                    if r in self.walls or (q,r) in self.blocked: continue
                     if r not in self.floor:
                         if r not in self.walls and r not in goals and r not in parents:
                             parents[r]=q
