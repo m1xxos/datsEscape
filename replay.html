@@ -2,7 +2,7 @@
 <style>*{box-sizing:border-box}body{margin:2vw;background:#111917;color:#eef8ec;font:16px system-ui}header,nav,main{display:flex;gap:1em;align-items:center;flex-wrap:wrap}h1{font-size:1.55rem}button,input{accent-color:#69d6a5}button{background:#32473d;color:white;border:0;padding:.6em;cursor:pointer}canvas{width:min(72vw,800px);background:#19221e}aside{max-width:330px}p{line-height:1.5}input[type=range]{width:40vw}small{color:#adc3b7}</style>
 <header><h1>DatsEscape · Разбор похода</h1><input type=file id=file accept=".jsonl"></header>
 <nav><button id=play>▶ Пуск</button><input id=seek type=range min=0 max=0 value=0><output id=turn>Откройте запись JSONL</output></nav>
-<main><canvas id=map width=860 height=700></canvas><aside><p>Зелёные точки — отряд, красные — соперники, золотые — монеты, голубые — сыр. Линии показывают запрошенные маршруты. Оранжевым отмечены ловушки.</p><p id=exitInfo hidden></p><div id=details></div><details id=eventPanel hidden><summary>Журнал сервера</summary><ul id=eventList></ul></details></aside></main>
+<main><canvas id=map width=860 height=700></canvas><aside><p>Зелёные точки — отряд, красные — соперники, золотые — монеты, голубые — сыр. Линии показывают запрошенные маршруты. Оранжевым отмечены ловушки. Полупрозрачные клетки показывают прогноз хода шара.</p><p id=exitInfo hidden></p><div id=details></div><details id=eventPanel hidden><summary>Журнал сервера</summary><ul id=eventList></ul></details></aside></main>
 <script>
 let frames=[],timer
 const ctx=map.getContext('2d')
@@ -37,6 +37,9 @@ function draw(){
   ctx.strokeStyle='#e7aeff'
   ctx.lineWidth=2
   ctx.strokeRect(u-s/2,v-s/2,s,s)
+ }
+ for(const [x,y,severity] of frame.ballForecast||[]){
+  tile([x,y],severity>=40?'#ff8b4066':'#ffb26644',1)
  }
  for(const [key,c] of Object.entries({coins:'#ffcf52',cheese:'#65cef0',bags:'#ce9bf7',traps:'#ff882f',trapEvents:'#ff882f',enemy:'#ff6262'}))for(const p of a[key]||[])tile(p.position||p,c,.6)
  for(const [i,m] of mice.entries()){

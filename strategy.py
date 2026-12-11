@@ -77,6 +77,7 @@ class Planner:
         self.recent_positions = {}
         self.ball_tracks = {}
         self.ball_lanes = set()
+        self.ball_swept = set()
 
     def current_center(self,bound):
         if self.override: return self.override
@@ -175,6 +176,15 @@ class Planner:
             cells.append(p)
         return cells,d
 
+    def ball_forecast(self,turn):
+        forecast={}
+        for (p,d),seen in self.ball_tracks.items():
+            cells,_=self.ball_sweep(p,d)
+            severity=40 if seen==turn else 32
+            for q in cells:
+                forecast[q]=max(forecast.get(q,0),severity)
+        return forecast
+
     def observe_balls(self,a,visible):
         turn=a["turnNo"]
         tracks={}
@@ -191,8 +201,14 @@ class Planner:
             d=DIR.get(ball.get("facing"))
             if not d or not ball.get("active",True): continue
             tracks[p,d]=turn
-            cells,_=self.ball_sweep(p,d)
-            self.ball_lanes.update(c for c in cells if c in self.floor)
+            swept,_=self.ball_sweep(p,d)
+            self.ball_swept.update(q for q in swept if q in self.floor)
+            self.ball_lanes.add(p)
+            for direction in (d,(-d[0],-d[1])):
+                cursor=add(p,direction)
+                while cursor in self.floor and cursor not in self.walls:
+                    self.ball_lanes.add(cursor)
+                    cursor=add(cursor,direction)
         self.ball_tracks=tracks
 
     def observe(self, a):
@@ -297,11 +313,7 @@ class Planner:
                     dict(id=m["id"],reason="отзыв",center=center,goal=center,alternatives=[]) for m in mice]
         else:
             self.stranded=None
-        danger = Counter()
-        for (p,d),seen in self.ball_tracks.items():
-            cells,_=self.ball_sweep(p,d)
-            severity=40 if seen==turn else 32
-            for q in cells: danger[q]=max(danger[q],severity)
+        danger = Counter(self.ball_forecast(turn))
         for p,active in self.traps.items():
             if turn>=active: danger[p] += 18
         for enemy in a.get("enemy") or []:
@@ -392,8 +404,11 @@ class Planner:
                     risk=0
                     if r not in self.safe_steps:
                         risk=3 if protect_cargo else .8 if fragile or coins else .2
-                    if r in self.ball_lanes and fragile:
-                        risk+=10 if protect_cargo else 4 if critical or coins else 2
+                    if fragile:
+                        if r in self.ball_swept:
+                            risk+=10 if protect_cargo else 4 if critical or coins else 2
+                        elif r in self.ball_lanes:
+                            risk+=2 if protect_cargo else .75
                     nc = cost+1+danger[r]+risk+min(4,self.visits[r])*.2
                     if nc<costs.get(r,math.inf):
                         costs[r],parents[r]=nc,q
@@ -404,7 +419,7 @@ class Planner:
             strike = attacks.get(m["id"])
             can_evacuate=costs.get(center,math.inf)<=speed
             if cheese and (hp<=50 or (fragile and (coins or near_ball) and not can_evacuate)):
-                cmd["heal"]=1
+                cmd["heal"]=2 if fragile and coins and hp<=25 and cheese>=2 else 1
                 reason="лечение"
             elif strike:
                 target_id,path,goal,boost=strike

@@ -98,7 +98,9 @@ def main():
                                 recent_events=current
                         except (OSError,http.client.HTTPException):
                             conn.close()
-                    log.write(json.dumps(dict(arena=a,move=move,notes=notes,status=status,result=result,events=events))+"\n")
+                    forecast=[[x,y,severity] for (x,y),severity in bot.ball_forecast(a["turnNo"]).items()]
+                    log.write(json.dumps(dict(arena=a,move=move,notes=notes,status=status,result=result,
+                                              events=events,ballForecast=forecast))+"\n")
                     frames+=1
                     if frames==args.turns: break
                     if status!=200 and move["mice"]: print(key,status,result,flush=True)

@@ -206,3 +206,20 @@ class GameTest(unittest.TestCase):
         bot.safe_steps.update((x,1) for x in range(5,12))
         path=bot.plan(a)[0]["mice"][0]["path"]
         self.assertEqual(path[0],(5,1))
+
+    def test_ball_lane_extends_only_along_known_corridor(self):
+        a=self.arena()
+        a["cells"]=[[x,1] for x in range(20) if x!=12]
+        a["walls"].append([12,1])
+        a["traps"]=[dict(type="ball",position=[1,1],facing="right",active=True)]
+        b=Planner()
+        b.observe(a)
+        self.assertIn((11,1),b.ball_lanes)
+        self.assertNotIn((13,1),b.ball_lanes)
+        self.assertNotIn((11,1),b.ball_forecast(a["turnNo"]))
+
+    def test_courier_uses_two_cheese_to_survive_ball_hit(self):
+        a=self.arena()
+        a["mice"][0].update(hp=25,pocket={"cheese":2,"coins":4})
+        move,_=Planner((50,50)).plan(a)
+        self.assertEqual(move["mice"][0]["heal"],2)
