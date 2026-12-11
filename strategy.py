@@ -50,8 +50,18 @@ class Planner:
     def __init__(self, center=None):
         self.override = center
         self.round = None
+        self.rim_model = None
 
     def reset(self, rid):
+        if self.round is not None and len(self.spawns)>=3:
+            bound=max((max(p) for p in self.floor | self.walls),default=0)
+            center=estimate_center(self.spawns,bound)
+            radii=[math.dist(center,p) for p in self.spawns]
+            # Require independent observations across the circumference.
+            angles=sorted(math.atan2(y-center[1],x-center[0]) for x,y in self.spawns)
+            gaps=[b-a for a,b in zip(angles,angles[1:]+[angles[0]+math.tau])]
+            if max(gaps)<1.25*math.pi and max(radii)-min(radii)<8:
+                self.rim_model=center,sum(radii)/len(radii)
         self.round = rid
         self.floor, self.walls, self.traps = set(), set(), {}
         self.visits, self.items, self.spawns = Counter(), {}, set()
@@ -61,6 +71,17 @@ class Planner:
         self.observed = Counter()
         self.targets = {}
         self.stranded = None
+        self.safe_steps = set()
+        self.ball_tracks = {}
+        self.ball_lanes = set()
+
+    def current_center(self,bound):
+        if self.override: return self.override
+        if self.rim_model and self.spawns:
+            center,radius=self.rim_model
+            if all(abs(math.dist(center,p)-radius)<8 for p in self.spawns):
+                return center
+        return estimate_center(self.spawns,bound)
 
     def coordinated_attacks(self, mice, enemies, danger, starts):
         """Collect legal approaches, then reserve the cheapest lethal group."""
@@ -119,6 +140,37 @@ class Planner:
                 ends.add(stop)
         return attacks,ends
 
+    def ball_sweep(self,p,d):
+        cells=[p]
+        for _ in range(6):
+            if add(p,d) in self.walls:
+                d=(-d[0],-d[1])
+            q=add(p,d)
+            if q in self.walls: break
+            p=q
+            cells.append(p)
+        return cells,d
+
+    def observe_balls(self,a,visible):
+        turn=a["turnNo"]
+        tracks={}
+        gap=turn-self.last_turn if self.last_turn is not None else 0
+        if 0<gap<=3:
+            for (p,d),seen in self.ball_tracks.items():
+                if turn-seen>3: continue
+                for _ in range(gap):
+                    cells,d=self.ball_sweep(p,d)
+                    p=cells[-1]
+                if p not in visible: tracks[p,d]=seen
+        for ball in a.get("traps") or []:
+            p=tuple(ball["position"])
+            d=DIR.get(ball.get("facing"))
+            if not d or not ball.get("active",True): continue
+            tracks[p,d]=turn
+            cells,_=self.ball_sweep(p,d)
+            self.ball_lanes.update(c for c in cells if c in self.floor)
+        self.ball_tracks=tracks
+
     def observe(self, a):
         if self.round != a["roundId"]:
             self.reset(a["roundId"])
@@ -128,6 +180,7 @@ class Planner:
         self.floor.update(visible)
         self.observed.update(visible)
         self.walls.update(coords(a.get("walls") or []))
+        self.observe_balls(a,visible)
         for p in visible:
             self.items.pop(p,None)
         for key in ("coins","cheese","boots","belts","armors","caps","bags"):
@@ -152,6 +205,9 @@ class Planner:
                 path = prev[1]
                 n = move.get("steps",0)
                 reason=move.get("reason")
+                if move.get("action") in ("dash","move"):
+                    safe_count=n-1 if reason in ("trap","teleport") else n
+                    self.safe_steps.update(tuple(q) for q in path[:max(0,safe_count)])
                 if reason=="trap" and move["mouseId"] not in ball_hits:
                     self.traps[tuple(move["position"])]=turn+5
                 if reason=="teleport" and 0<n<=len(path):
@@ -183,7 +239,7 @@ class Planner:
             return {"roundId":self.round,"turnNo":turn,"mice":[]}, []
         # Assume nonnegative coordinates and a square enclosing the circular maze.
         bound = max(max(p) for p in self.floor | self.walls)
-        center = self.override or estimate_center(self.spawns,bound)
+        center = self.current_center(bound)
         # A stranded empty squad keeps all five mice from respawning.
         nearest=min(distance(m["position"],center) for m in mice)
         empty=not any((m.get("pocket") or {}).get("coins") for m in mice)
@@ -198,17 +254,10 @@ class Planner:
         else:
             self.stranded=None
         danger = Counter()
-        for e in a.get("traps") or []:
-            if not e.get("active",True): continue
-            p = tuple(e["position"])
-            d = DIR.get(e.get("facing"),(0,0))
-            danger[p] += 40
-            for _ in range(6):
-                q = add(p,d)
-                if q in self.walls:
-                    d = (-d[0],-d[1])
-                p = add(p,d)
-                danger[p] += 40
+        for (p,d),seen in self.ball_tracks.items():
+            cells,_=self.ball_sweep(p,d)
+            severity=40 if seen==turn else 32
+            for q in cells: danger[q]=max(danger[q],severity)
         for p,active in self.traps.items():
             if turn>=active: danger[p] += 18
         for enemy in a.get("enemy") or []:
@@ -282,7 +331,10 @@ class Planner:
                             value /= 1+1.5*wall_line
                             choices.append((value,r,"разведка"))
                         continue
-                    nc = cost+1+danger[r]+min(4,self.visits[r])*.2
+                    fragile=m.get("hp",100)<=75 and not gear.get("cap")
+                    risk=(.8 if fragile or coins else .2) if r not in self.safe_steps else 0
+                    if r in self.ball_lanes and fragile: risk+=1.5
+                    nc = cost+1+danger[r]+risk+min(4,self.visits[r])*.2
                     if nc<costs.get(r,math.inf):
                         costs[r],parents[r]=nc,q
                         heapq.heappush(queue,(nc,r))
@@ -329,7 +381,7 @@ class Planner:
                         for i,step in enumerate(path):
                             # A ball hits on any intersection. Cutting the prefix
                             # is necessary even when the destination itself is safe.
-                            if danger[step]>=40 or (m.get("hp",100)<=50 and step in self.traps and turn>=self.traps[step]):
+                            if danger[step]>=(32 if m.get("hp",100)<=75 else 40) or (m.get("hp",100)<=50 and step in self.traps and turn>=self.traps[step]):
                                 path=path[:i]
                                 break
                     while path and path[-1] in (starts-{p})|reserved: path.pop()

@@ -18,6 +18,7 @@ def main():
     parser.add_argument("--replay",type=Path,default=Path("runs")/f"{time.time_ns()}.jsonl")
     parser.add_argument("--resume",nargs="+",type=Path,help="записи тренировок в хронологическом порядке")
     parser.add_argument("--turns",type=int,help="остановиться после указанного числа записанных ходов")
+    parser.add_argument("--events",action="store_true",help="сохранять новые события /api/logs при запасе времени")
     args = parser.parse_args()
     if args.turns is not None and args.turns<1: parser.error("--turns должно быть положительным")
     token = os.environ.get("DATS_TOKEN") or getpass.getpass("Токен DatsEscape: ")
@@ -55,6 +56,8 @@ def main():
             for line in recording:
                 bot.restore(json.loads(line))
     args.replay.parent.mkdir(parents=True,exist_ok=True)
+    recent_events=set()
+    last_log_turn=None
     seen=None
     frames=0
     with args.replay.open("x",buffering=1) as log:
@@ -74,7 +77,19 @@ def main():
                     status,result=(0,{})
                     if (move["mice"] or move.get("recall")) and max(time.monotonic(),last+.35)<deadline:
                         status,result=request("POST","/api/move",move)
-                    log.write(json.dumps(dict(arena=a,move=move,notes=notes,status=status,result=result))+"\n")
+                    events=[]
+                    due=not last_log_turn or key[0]!=last_log_turn[0] or key[1]-last_log_turn[1]>=20
+                    if args.events and due and deadline-max(time.monotonic(),last+.35)>.5:
+                        last_log_turn=key
+                        try:
+                            log_status,entries=request("GET","/api/logs")
+                            if log_status==200 and isinstance(entries,list):
+                                current={(e.get("time"),e.get("message")) for e in entries}
+                                events=[e for e in entries if (e.get("time"),e.get("message")) not in recent_events]
+                                recent_events=current
+                        except (OSError,http.client.HTTPException):
+                            conn.close()
+                    log.write(json.dumps(dict(arena=a,move=move,notes=notes,status=status,result=result,events=events))+"\n")
                     frames+=1
                     if frames==args.turns: break
                     if status!=200 and move["mice"]: print(key,status,result,flush=True)

@@ -100,3 +100,28 @@ class GameTest(unittest.TestCase):
                 a["turnNo"]=t
                 move,_=b.plan(a,300)
             self.assertEqual(bool(move.get("recall")),expected)
+
+    def test_round_geometry_transfer(self):
+        bot=Planner()
+        bot.reset("previous")
+        bot.spawns={(877,587),(737,115),(125,162)}
+        bot.floor.update(bot.spawns)
+        bot.reset("next")
+        self.assertFalse(bot.floor)
+        bot.spawns.add((125,162))
+        self.assertEqual(bot.current_center(162),(455,455))
+        bot.spawns={(10,10)}
+        self.assertEqual(bot.current_center(20),(10,10))
+
+    def test_ball_memory_and_disconfirmation(self):
+        a=self.arena()
+        a["cells"]=[[x,1] for x in range(25)]
+        a["traps"]=[dict(type="ball",position=[1,1],facing="right",active=True)]
+        b=Planner()
+        b.observe(a)
+        a.update(turnNo=4,cells=[[0,1]],traps=[])
+        b.observe(a)
+        self.assertIn(((7,1),(1,0)),b.ball_tracks)
+        a.update(turnNo=5,cells=[[13,1]])
+        b.observe(a)
+        self.assertFalse(b.ball_tracks)
