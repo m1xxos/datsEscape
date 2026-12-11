@@ -353,3 +353,15 @@ class GameTest(unittest.TestCase):
         a["enemy"][0]["dashCooldown"]=1
         action=Planner((10,1)).plan(a)[0]["mice"][0]
         self.assertTrue(action.get("path"))
+
+    def test_scout_penalizes_repeating_intermediate_steps(self):
+        from collections import deque
+
+        a=self.arena()
+        a["coins"]=[]
+        a["mice"][0]["position"]=[5,1]
+        bot=Planner((50,1))
+        bot.observe(a)
+        bot.recent_steps["a"]=deque([(x,1) for x in range(6,12)]*4,maxlen=65)
+        action=bot.plan(a)[0]["mice"][0]
+        self.assertEqual(action["path"][0],(4,1))

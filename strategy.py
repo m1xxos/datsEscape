@@ -77,6 +77,7 @@ class Planner:
         self.safe_steps = set()
         self.item_seen = {}
         self.recent_positions = {}
+        self.recent_steps = {}
         self.ball_tracks = {}
         self.ball_last_seen = {}
         self.ball_lanes = set()
@@ -355,7 +356,10 @@ class Planner:
                     self.contested[tuple(path[-1])]=turn+3
                 if move.get("action") in ("dash","move"):
                     safe_count=n-1 if reason in ("trap","teleport") else n
-                    self.safe_steps.update(tuple(q) for q in path[:max(0,safe_count)])
+                    traveled=[tuple(q) for q in path[:max(0,safe_count)]]
+                    self.safe_steps.update(traveled)
+                    trail=self.recent_steps.setdefault(move["mouseId"],deque(maxlen=65))
+                    trail.extend(traveled)
                 if reason=="trap" and move["mouseId"] not in ball_hits:
                     self.traps[tuple(move["position"])]=turn+5
                 if reason=="teleport" and 0<n<=len(path):
@@ -652,6 +656,7 @@ class Planner:
                     ranked.append((score,q,reason))
                 choices=ranked
                 trail=Counter(self.recent_positions[m["id"]])
+                recent_walk=Counter(self.recent_steps.get(m["id"],[]))
                 best_path_score=-math.inf
                 best_path=None
                 for score,goal,reason in sorted(choices,reverse=True):
@@ -679,6 +684,8 @@ class Planner:
                         # Score the actual stop. A blocked or truncated route can
                         # return to the same tile even with different goals.
                         adjusted=score-12*max(0,repeats-1)
+                        if reason=="разведка":
+                            adjusted-=1.1*sum(min(4,recent_walk[step]) for step in path)
                         if path[-1] in self.contested and not (goal==center and path[-1]==center):
                             adjusted-=2.5*(self.contested[path[-1]]-turn+1)
                         if protect_cargo:
