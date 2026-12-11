@@ -252,3 +252,15 @@ class GameTest(unittest.TestCase):
         distances=b.distances_to_exit((7,1))
         self.assertNotIn((5,1),distances)
         self.assertEqual(distances[(6,1)],1)
+
+    def test_round_clock_updates_budget_and_resets(self):
+        from bot import RoundClock
+
+        clock=RoundClock()
+        for turn,deadline in enumerate((101.0,102.2,103.4,104.6),start=5):
+            clock.observe(("round-1",turn),deadline)
+        self.assertTrue(clock.sync({"now":"2026-12-11T00:00:00.000000000Z",
+                                     "rounds":[{"status":"active","endAt":"2026-12-11T00:00:12Z"}]},104))
+        self.assertEqual(clock.remaining(8,900,104.6),10)
+        clock.observe(("round-2",0),120)
+        self.assertEqual(clock.remaining(0,900,120),900)
