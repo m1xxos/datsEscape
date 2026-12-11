@@ -279,3 +279,18 @@ class GameTest(unittest.TestCase):
         a["turnNo"]=5
         b.observe(a)
         self.assertNotIn((9,1),b.ball_forecast(5))
+
+    def test_scout_checks_nearby_unopened_bag(self):
+        a=self.arena()
+        a.update(coins=[],bags=[{"position":[1,1]}])
+        a["mice"][0]["position"]=[2,1]
+        bot=Planner((50,1))
+        cmd,_=bot.plan(a)
+        self.assertEqual(cmd["mice"][0]["path"],[(1,1)])
+        a["turnNo"]+=1
+        a["mice"][0]["position"]=[1,1]
+        bot.observe(a)
+        a["turnNo"]+=1
+        a["mice"][0]["position"]=[2,1]
+        cmd,_=bot.plan(a)
+        self.assertNotEqual(cmd["mice"][0]["path"][-1],(1,1))

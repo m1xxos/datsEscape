@@ -397,11 +397,16 @@ class Planner:
                 loot = self.items.get(q,{})
                 gain = 15*min(cap-coins,loot.get("coins",0))
                 if not cheese and loot.get("cheese"):
-                    gain += 34 if critical else 22 if fragile else 8
+                    gain += 42 if critical else 26 if fragile else 8
                 gain += sum(value for item,slot,value in (("boots","boots",22),("belts","belt",10),("armors","armor",7),("caps","cap",6)) if loot.get(item) and not gear.get(slot))
                 if fragile and loot.get("caps"):
                     gain+=19
-                gain += (2 if coins>=cap else 7)*bool(loot.get("bags"))
+                if loot.get("bags"):
+                    if not self.visits[q]:
+                        missing_priority_gear=not gear.get("boots") or not gear.get("cap")
+                        gain += 15 if missing_priority_gear or critical else 7
+                    else:
+                        gain += 2
                 gain *= max(.1,1-(turn-self.item_seen.get(q,turn))/34)
                 progress = distance(p,center)-distance(q,center)
                 openings = sum(add(q,d) not in self.floor and add(q,d) not in self.walls and (q,add(q,d)) not in self.blocked for d in DIR.values())
@@ -497,6 +502,8 @@ class Planner:
                             supplies=self.items.get(q,{})
                             short_detour=costs[q]<=speed*2
                             protection=(not cheese and supplies.get("cheese")) or (not gear.get("cap") and supplies.get("caps"))
+                            if critical and supplies.get("bags") and not self.visits[q]:
+                                protection=True
                             if coins>=cap and not (short_detour and protection):
                                 score=-30
                             else:
