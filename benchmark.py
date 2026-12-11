@@ -6,7 +6,7 @@ import statistics
 from strategy import DIR, Planner, add, distance
 
 
-def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31, hazards=False):
+def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31, hazards=False, balls=False):
     rng = random.Random(seed)
     start, exit_cell = (1, 1), (side//2, side//2)
     floor = {start}
@@ -39,6 +39,23 @@ def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31, ha
     supplies=[p for p in candidates if p not in hatches]
     food=set(rng.sample(supplies,len(floor)//23)) if hazards else set()
     caps=set(rng.sample([p for p in supplies if p not in food],len(floor)//70)) if hazards else set()
+    rolling=[]
+    if balls:
+        tracks=[]
+        for start_cell in sorted(floor):
+            for heading in ("down","right"):
+                direction=DIR[heading]
+                prior=start_cell[0]-direction[0],start_cell[1]-direction[1]
+                if prior in floor:
+                    continue
+                corridor=[start_cell]
+                while add(corridor[-1],direction) in floor:
+                    corridor.append(add(corridor[-1],direction))
+                if len(corridor)>=7 and start not in corridor and exit_cell not in corridor:
+                    tracks.append((corridor,heading))
+        for corridor,heading in rng.sample(tracks,min(len(tracks),len(floor)//230)):
+            rolling.append([corridor,heading,rng.randrange(len(corridor)),rng.choice((-1,1))])
+    opposite={"down":"up","right":"left"}
     planner=planner_type(add(exit_cell,center_error))
     p=start
     cargo=score=arrived=cheese=0
@@ -48,6 +65,19 @@ def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31, ha
     moves=[]
     trap_events=[]
     for t in range(limit):
+        ball_states=[]
+        sweep=set()
+        for ball in rolling:
+            corridor,heading,index,direction=ball
+            ball_states.append(dict(position=corridor[index],type="ball",active=True,
+                                    facing=heading if direction==1 else opposite[heading]))
+            sweep.add(corridor[index])
+            for _ in range(6):
+                if not 0<=index+direction<len(corridor):
+                    direction=-direction
+                index+=direction
+                sweep.add(corridor[index])
+            ball[2:]=index,direction
         if t<respawn_at:
             planner.plan(dict(roundId="bench",turnNo=t,mice=[],moves=moves,trapEvents=trap_events),limit-t)
             moves=[]
@@ -62,7 +92,8 @@ def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31, ha
                    mice=[dict(id="m",position=p,hp=hp,speed=5,pocket={"coins":cargo,"cheese":cheese},
                               equipment={"cap":int(cap)})],
                    cells=sorted(seen&floor),walls=sorted(seen-floor),coins=sorted(seen&coins),
-                   cheese=sorted(seen&food),caps=sorted(seen&caps),moves=moves,trapEvents=trap_events)
+                   cheese=sorted(seen&food),caps=sorted(seen&caps),moves=moves,trapEvents=trap_events,
+                   traps=[ball for ball in ball_states if ball["position"] in seen])
         move=planner.plan(arena,limit-t)[0]
         if move.get("recall"):
             score-=math.ceil(score*.005)
@@ -85,6 +116,7 @@ def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31, ha
                 assert 0<heal<=cheese
                 cheese-=heal
                 hp=min(100,hp+50*heal)
+        visited=[p]
         for dest in [p,*path]:
             if dest!=p:
                 assert distance(p,dest)==1 and len(path)<=5
@@ -93,6 +125,7 @@ def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31, ha
                     break
                 steps+=1
                 p=dest
+                visited.append(p)
             if p in hatches and t>=hatches[p]:
                 hatches[p]=t+6
                 trap_events=[dict(type="hatch",position=p,mouseId="m")]
@@ -102,6 +135,13 @@ def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31, ha
                 else:
                     hp-=50
                 break
+        if hp>0 and any(q in sweep for q in visited):
+            if cap:
+                cap=False
+            else:
+                hp-=75
+            trap_events.append(dict(type="ball",position=next(q for q in visited if q in sweep),mouseId="m"))
+            reason="trap"
         moves=[dict(mouseId="m",action="move",steps=steps,position=p,reason=reason,alive=hp>0)]
         if hp<=0:
             score-=math.ceil(score*.005)
@@ -132,12 +172,13 @@ if __name__=='__main__':
     parser.add_argument('--seeds',type=int,default=10)
     parser.add_argument('--start',type=int,default=0)
     parser.add_argument('--hazards',action='store_true')
+    parser.add_argument('--balls',action='store_true')
     parser.add_argument('--side',type=int,default=31)
     parser.add_argument('--turn-limit',type=int,default=140)
     parser.add_argument('--center-error',nargs=2,type=int,default=(0,0),metavar=('DX','DY'))
     args=parser.parse_args()
     if args.side<31 or args.side%2==0: parser.error('--side must be odd and at least 31')
     if args.seeds<1 or args.turn_limit<1: parser.error('--seeds and --turn-limit must be positive')
-    outcomes=[trial(seed,limit=args.turn_limit,center_error=args.center_error,side=args.side,hazards=args.hazards) for seed in range(args.start,args.start+args.seeds)]
+    outcomes=[trial(seed,limit=args.turn_limit,center_error=args.center_error,side=args.side,hazards=args.hazards,balls=args.balls) for seed in range(args.start,args.start+args.seeds)]
     print('scores:',[score for score,_ in outcomes])
     print('mean:',statistics.mean(score for score,_ in outcomes),'evacuations:',sum(n for _,n in outcomes))
