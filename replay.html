@@ -39,7 +39,7 @@ function draw(){
   ctx.strokeRect(u-s/2,v-s/2,s,s)
  }
  for(const [x,y,severity] of frame.ballForecast||[]){
-  tile([x,y],severity>=40?'#ff8b4066':'#ffb26644',1)
+  tile([x,y],severity>=40?'#ff8b4077':severity>=32?'#ff9b4055':'#ffb26633',1)
  }
  for(const [key,c] of Object.entries({coins:'#ffcf52',cheese:'#65cef0',bags:'#ce9bf7',traps:'#ff882f',trapEvents:'#ff882f',enemy:'#ff6262'}))for(const p of a[key]||[])tile(p.position||p,c,.6)
  for(const [i,m] of mice.entries()){

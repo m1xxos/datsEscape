@@ -264,3 +264,18 @@ class GameTest(unittest.TestCase):
         self.assertEqual(clock.remaining(8,900,104.6),10)
         clock.observe(("round-2",0),120)
         self.assertEqual(clock.remaining(0,900,120),900)
+
+    def test_hidden_ball_may_reverse_through_last_position(self):
+        a=self.arena()
+        a["cells"]=[[x,1] for x in range(25)]
+        a["traps"]=[dict(type="ball",position=[8,1],facing="left",active=True)]
+        b=Planner()
+        b.observe(a)
+        a.update(turnNo=4,cells=[[0,1]],traps=[])
+        b.observe(a)
+        forecast=b.ball_forecast(4)
+        self.assertEqual(forecast[(9,1)],24)
+        self.assertEqual(forecast[(2,1)],32)
+        a["turnNo"]=5
+        b.observe(a)
+        self.assertNotIn((9,1),b.ball_forecast(5))

@@ -77,6 +77,7 @@ class Planner:
         self.item_seen = {}
         self.recent_positions = {}
         self.ball_tracks = {}
+        self.ball_last_seen = {}
         self.ball_lanes = set()
         self.ball_swept = set()
 
@@ -184,11 +185,24 @@ class Planner:
             severity=40 if seen==turn else 32
             for q in cells:
                 forecast[q]=max(forecast.get(q,0),severity)
+        # Hidden collisions or walls can reverse a track before its predicted
+        # bounce. Keep the last segment as a lower-confidence threat.
+        for (p,d),seen in self.ball_last_seen.items():
+            if turn-seen!=1:
+                continue
+            for direction in (d,(-d[0],-d[1])):
+                cursor=p
+                for _ in range(7):
+                    if cursor in self.walls:
+                        break
+                    forecast[cursor]=max(forecast.get(cursor,0),24)
+                    cursor=add(cursor,direction)
         return forecast
 
     def observe_balls(self,a,visible):
         turn=a["turnNo"]
         tracks={}
+        self.ball_last_seen={key:seen for key,seen in self.ball_last_seen.items() if turn-seen<=1}
         gap=turn-self.last_turn if self.last_turn is not None else 0
         if 0<gap<=3:
             for (p,d),seen in self.ball_tracks.items():
@@ -202,6 +216,7 @@ class Planner:
             d=DIR.get(ball.get("facing"))
             if not d or not ball.get("active",True): continue
             tracks[p,d]=turn
+            self.ball_last_seen[p,d]=turn
             swept,_=self.ball_sweep(p,d)
             self.ball_swept.update(q for q in swept if q in self.floor)
             self.ball_lanes.add(p)
@@ -518,7 +533,7 @@ class Planner:
                         for i,step in enumerate(path):
                             # A ball hits on any intersection. Cutting the prefix
                             # is necessary even when the destination itself is safe.
-                            if danger[step]>=(32 if m.get("hp",100)<=75 else 40) or (m.get("hp",100)<=50 and step in self.traps and turn>=self.traps[step]):
+                            if danger[step]>=(24 if hp<=50 else 32 if hp<=75 else 40) or (m.get("hp",100)<=50 and step in self.traps and turn>=self.traps[step]):
                                 path=path[:i]
                                 break
                     while path and (path[-1] in occupied or path[-1] in reserved): path.pop()
