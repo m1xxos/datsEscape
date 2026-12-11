@@ -343,3 +343,13 @@ class GameTest(unittest.TestCase):
         ]
         move,_=Planner((50,1)).plan(a)
         self.assertEqual(move["mice"][0]["target"],"laden")
+
+    def test_carrier_turns_to_survive_adjacent_rear_strike(self):
+        a=self.arena()
+        a["mice"][0].update(position=[4,1],hp=30,facing="right",pocket={"coins":3})
+        a["enemy"]=[dict(id="rival",position=[2,1],hp=100,facing="right")]
+        action=Planner((10,1)).plan(a)[0]["mice"][0]
+        self.assertEqual(action,{"id":"a","facing":"left"})
+        a["enemy"][0]["dashCooldown"]=1
+        action=Planner((10,1)).plan(a)[0]["mice"][0]
+        self.assertTrue(action.get("path"))

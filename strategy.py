@@ -111,6 +111,50 @@ class Planner:
                 return min(candidates,key=lambda p:(p not in self.floor,p))
         return center
 
+    def defensive_facing(self,mouse,enemies):
+        pocket=mouse.get("pocket") or {}
+        hp=mouse.get("hp",100)
+        facing=DIR.get(mouse.get("facing"))
+        if (not pocket.get("coins") or hp>50 or not facing or mouse.get("immunityTurns")
+                or (mouse.get("equipment") or {}).get("armor")):
+            return None
+        position=tuple(mouse["position"])
+        threats=[]
+        for enemy in enemies:
+            direction=DIR.get(enemy.get("facing"))
+            start=tuple(enemy["position"])
+            if not direction or enemy.get("dashCooldown") or start==position:
+                continue
+            dx,dy=direction
+            if (position[0]-start[0])*dx+(position[1]-start[1])*dy<0:
+                continue
+            stop=position[0]-dx,position[1]-dy
+            reach=enemy.get("speed",5)+3
+            if distance(start,stop)>reach:
+                continue
+            queue=deque([(start,0)])
+            seen={start}
+            while queue and stop not in seen:
+                cell,steps=queue.popleft()
+                if steps==reach:
+                    continue
+                for direction_step in DIR.values():
+                    neighbor=add(cell,direction_step)
+                    if (neighbor in seen or neighbor not in self.floor or neighbor in self.walls
+                            or (cell,neighbor) in self.blocked):
+                        continue
+                    seen.add(neighbor)
+                    queue.append((neighbor,steps+1))
+            if stop in seen:
+                threats.append(direction)
+        def incoming_damage(head):
+            return sum({1:50,0:30,-1:20}[dx*head[0]+dy*head[1]] for dx,dy in threats)
+
+        if incoming_damage(facing)<hp:
+            return None
+        best=min(DIR,key=lambda name:incoming_damage(DIR[name]))
+        return best if incoming_damage(DIR[best])<hp else None
+
     def coordinated_attacks(self, mice, enemies, danger, starts):
         """Collect legal approaches, then reserve the cheapest lethal group."""
         groups = []
@@ -428,12 +472,13 @@ class Planner:
                 samples=((x+dx,y+dy) for dx in (-3,0,3) for dy in (-3,0,3))
                 unknown_area[q]=sum(s not in self.floor and s not in self.walls for s in samples)
             return unknown_area[q]
-        enemy_positions = {tuple(enemy["position"]) for enemy in a.get("enemy") or []}
+        enemies = a.get("enemy") or []
+        enemy_positions = {tuple(enemy["position"]) for enemy in enemies}
         starts = {tuple(m["position"]) for m in mice}
         reserved, goals, commands, notes = set(), set(), [], []
         scout_goals = set()
         scout_steps = Counter()
-        attacks,attack_ends=self.coordinated_attacks(mice,a.get("enemy") or [],danger,starts)
+        attacks,attack_ends=self.coordinated_attacks(mice,enemies,danger,starts)
         reserved.update(attack_ends)
         for m in sorted(mice,key=lambda m: -(m.get("pocket") or {}).get("coins",0)):
             p = tuple(m["position"])
@@ -534,6 +579,7 @@ class Planner:
             strike = attacks.get(m["id"])
             direct_cost=costs.get(center,math.inf)
             can_evacuate=direct_cost<=speed
+            defense=self.defensive_facing(m,enemies)
             if center in costs and coins:
                 ranked=[]
                 direct_value=(1+15*coins)/(1+direct_cost/speed)
@@ -551,6 +597,9 @@ class Planner:
             if cheese and (hp<=50 or (fragile and (coins or near_ball) and not can_evacuate)):
                 cmd["heal"]=2 if fragile and coins and hp<=25 and cheese>=2 else 1
                 reason="лечение"
+            elif defense:
+                cmd["facing"]=defense
+                reason="защита от рывка"
             elif strike:
                 target_id,path,goal,boost=strike
                 cmd.update(target=target_id,path=path+[goal],boost=boost)
