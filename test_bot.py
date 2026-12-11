@@ -316,3 +316,16 @@ class GameTest(unittest.TestCase):
                mice=[dict(id="scout",position=[x,y],speed=5,hp=100)])
         action=Planner().plan(a)[0]["mice"][0]
         self.assertEqual(action["path"][0],(x,y-1))
+
+    def test_collision_memory_records_and_expires_endpoint(self):
+        a=self.arena()
+        bot=Planner((50,1))
+        action=bot.plan(a)[0]["mice"][0]
+        self.assertEqual(action["path"][-1],(4,1))
+        a.update(turnNo=4,moves=[dict(mouseId="a",steps=2,position=[3,1],reason="collision")])
+        a["mice"][0]["position"]=[3,1]
+        bot.observe(a)
+        self.assertEqual(bot.contested,{(4,1):7})
+        a.update(turnNo=8,moves=[])
+        bot.observe(a)
+        self.assertFalse(bot.contested)

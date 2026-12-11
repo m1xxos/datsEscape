@@ -69,6 +69,7 @@ class Planner:
         self.visits, self.items, self.spawns = Counter(), {}, set()
         self.previous = {}
         self.blocked = set()
+        self.contested = {}
         self.last_turn = None
         self.observed = Counter()
         self.targets = {}
@@ -269,6 +270,7 @@ class Planner:
         self.had_mice=bool(mice)
         if fresh and max(distance(mice[0]["position"],m["position"]) for m in mice)<=6:
             self.spawns.add(tuple(round(sum(m["position"][i] for m in mice)/5) for i in (0,1)))
+        self.contested={q:until for q,until in self.contested.items() if until>=turn}
         ball_hits={e["mouseId"] for e in a.get("trapEvents") or [] if e["type"]=="ball" and "mouseId" in e}
         for m in mice:
             p = tuple(m["position"])
@@ -282,6 +284,8 @@ class Planner:
                 path = prev[1]
                 n = move.get("steps",0)
                 reason=move.get("reason")
+                if reason=="collision" and path:
+                    self.contested[tuple(path[-1])]=turn+3
                 if move.get("action") in ("dash","move"):
                     safe_count=n-1 if reason in ("trap","teleport") else n
                     self.safe_steps.update(tuple(q) for q in path[:max(0,safe_count)])
@@ -600,6 +604,8 @@ class Planner:
                         # Score the actual stop. A blocked or truncated route can
                         # return to the same tile even with different goals.
                         adjusted=score-12*max(0,repeats-1)
+                        if path[-1] in self.contested and not (goal==center and path[-1]==center):
+                            adjusted-=2.5*(self.contested[path[-1]]-turn+1)
                         if protect_cargo:
                             new_steps=sum(step not in self.safe_steps for step in path)
                             adjusted-=(5 if has_scout else 2)*new_steps
