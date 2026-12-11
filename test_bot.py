@@ -365,3 +365,13 @@ class GameTest(unittest.TestCase):
         bot.recent_steps["a"]=deque([(x,1) for x in range(6,12)]*4,maxlen=65)
         action=bot.plan(a)[0]["mice"][0]
         self.assertEqual(action["path"][0],(4,1))
+
+    def test_detour_rejoins_route_without_crossing_ball(self):
+        a=self.arena()
+        a["cells"] += [[2,0],[3,0],[4,0]]
+        a["walls"]=[p for p in a["walls"] if p not in [[2,0],[3,0],[4,0]]]
+        bot=Planner()
+        bot.observe(a)
+        desired=[(2,1),(3,1),(4,1),(5,1)]
+        path=bot.rejoin_route((1,1),desired,5,{(3,1)},set())
+        self.assertEqual(path,[(2,1),(2,0),(3,0),(4,0),(4,1)])

@@ -411,6 +411,34 @@ class Planner:
                     heapq.heappush(queue,(new_cost+distances[step],-new_cost,step))
         return []
 
+    def rejoin_route(self,start,desired,speed,unsafe,occupied):
+        first_block=next((i for i,p in enumerate(desired[:speed]) if p in unsafe),None)
+        if first_block is None:
+            return desired[:speed]
+        waypoints=set(desired[first_block+1:speed+2])-unsafe-occupied
+        if not waypoints:
+            return desired[:first_block]
+        parents={start:None}
+        queue=deque([(start,0)])
+        while queue:
+            p,steps=queue.popleft()
+            if p in waypoints:
+                path=[]
+                while p!=start:
+                    path.append(p)
+                    p=parents[p]
+                return path[::-1]
+            if steps==speed:
+                continue
+            for direction in DIR.values():
+                q=add(p,direction)
+                if (q not in self.floor or q in self.walls or q in unsafe or
+                        (p,q) in self.blocked or q in parents):
+                    continue
+                parents[q]=p
+                queue.append((q,steps+1))
+        return desired[:first_block]
+
     def distances_to_exit(self,exit_cell):
         if exit_cell not in self.floor:
             return {}
@@ -517,6 +545,12 @@ class Planner:
             near_ball=any(distance(p,ball)<=10 for ball,_ in self.ball_tracks)
             protect_cargo=critical and coins>0 and not cheese
             has_scout=any(other["id"]!=m["id"] and other.get("hp",100)>75 for other in mice)
+            unsafe=set()
+            if not gear.get("cap"):
+                severity=24 if hp<=50 else 32 if hp<=75 else 40
+                unsafe={q for q,value in danger.items() if value>=severity}
+                if hp<=50:
+                    unsafe.update(q for q,activation in self.traps.items() if turn>=activation)
             costs, parents = {p:0}, {}
             queue = [(0,p)]
             choices = []
@@ -678,25 +712,26 @@ class Planner:
                 recent_walk=Counter(self.recent_steps.get(m["id"],[]))
                 best_path_score=-math.inf
                 best_path=None
+                detours={}
                 for score,goal,reason in sorted(choices,reverse=True):
                     if score<=best_path_score:
                         break
                     if goal==center and delivery:
-                        path=delivery[:speed]
+                        desired=delivery
                     else:
-                        path=[]
+                        desired=[]
                         q=goal
                         while q!=p:
-                            path.append(q)
+                            desired.append(q)
                             q=parents[q]
-                        path=path[::-1][:speed]
-                    if not gear.get("cap"):
-                        for i,step in enumerate(path):
-                            # A ball hits on any intersection. Cutting the prefix
-                            # is necessary even when the destination itself is safe.
-                            if danger[step]>=(24 if hp<=50 else 32 if hp<=75 else 40) or (m.get("hp",100)<=50 and step in self.traps and turn>=self.traps[step]):
-                                path=path[:i]
-                                break
+                        desired.reverse()
+                    if unsafe:
+                        prefix=tuple(desired[:speed+2])
+                        if prefix not in detours:
+                            detours[prefix]=self.rejoin_route(p,prefix,speed,unsafe,occupied|reserved)
+                        path=list(detours[prefix])
+                    else:
+                        path=desired[:speed]
                     while path and (path[-1] in occupied or path[-1] in reserved): path.pop()
                     if path:
                         repeats=trail[path[-1]]
