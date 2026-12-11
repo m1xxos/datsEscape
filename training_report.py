@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import json
+import re
 from pathlib import Path
 
 
@@ -12,6 +13,8 @@ def summarize(path):
     deaths = Counter()
     lost_cargo = 0
     event_lines = 0
+    round_score = {}
+    seen_events = set()
     with path.open() as stream:
         for line in stream:
             frame=json.loads(line)
@@ -26,7 +29,21 @@ def summarize(path):
                     deaths[cause]+=1
                     if previous and previous[:2]==(a["roundId"],a["turnNo"]-1):
                         lost_cargo+=previous[2].get(m["mouseId"],0)
-            event_lines+=len(frame.get("events") or [])
+            events=frame.get("events") or []
+            event_lines+=len(events)
+            for event in events:
+                message=event.get("message","")
+                identity=(event.get("time"),message)
+                if identity in seen_events:
+                    continue
+                seen_events.add(identity)
+                total=re.search(r"\+\d+ points \(total (\d+)\)",message)
+                penalty=re.search(r"points penalty -(\d+)",message)
+                round_id=a["roundId"]
+                if total:
+                    round_score[round_id]=int(total[1])
+                elif penalty and round_id in round_score:
+                    round_score[round_id]-=int(penalty[1])
             if previous and previous[0]==a["roundId"]:
                 gap=a["turnNo"]-previous[1]
                 if gap>0: missed+=gap-1
@@ -41,7 +58,8 @@ def summarize(path):
             frames+=1
     return dict(frames=frames,missing_turns=missed,status=statuses,observed_steps=steps,
                 observed_coin_increases=gained,peak_squad_cargo=peak,confirmed_deaths=deaths,
-                last_observed_coins_on_death=lost_cargo,event_lines=event_lines,outcomes=outcomes,actions=actions)
+                last_observed_coins_on_death=lost_cargo,event_lines=event_lines,
+                score_from_logged_events=round_score,outcomes=outcomes,actions=actions)
 
 
 if __name__=="__main__":

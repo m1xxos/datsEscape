@@ -316,6 +316,8 @@ class Planner:
         enemy_positions = {tuple(enemy["position"]) for enemy in a.get("enemy") or []}
         starts = {tuple(m["position"]) for m in mice}
         reserved, goals, commands, notes = set(), set(), [], []
+        scout_goals = set()
+        scout_steps = Counter()
         attacks,attack_ends=self.coordinated_attacks(mice,a.get("enemy") or [],danger,starts)
         reserved.update(attack_ends)
         for m in sorted(mice,key=lambda m: -(m.get("pocket") or {}).get("coins",0)):
@@ -425,7 +427,15 @@ class Planner:
                                     score-=18
                         ranked.append((score,q,r))
                     choices=ranked
-                choices = [(s*1.35 if q==previous_goal and s>0 else s,q,r) for s,q,r in choices]
+                ranked=[]
+                for score,q,reason in choices:
+                    if q==previous_goal and score>0:
+                        score*=1.35
+                    if not coins and reason=="разведка" and scout_goals:
+                        separation=min(distance(q,g) for g in scout_goals)
+                        score-=1.5*max(0,12-separation)
+                    ranked.append((score,q,reason))
+                choices=ranked
                 trail=Counter(self.recent_positions[m["id"]])
                 best_path_score=-math.inf
                 best_path=None
@@ -451,6 +461,8 @@ class Planner:
                         # Score the actual stop. A blocked or truncated route can
                         # return to the same tile even with different goals.
                         adjusted=score-12*max(0,repeats-1)
+                        if not coins and reason=="разведка":
+                            adjusted-=1.25*sum(min(2,scout_steps[step]) for step in path)
                         if adjusted>best_path_score:
                             best_path_score=adjusted
                             best_path=path,goal,reason
@@ -458,6 +470,9 @@ class Planner:
                     path,goal,reason=best_path
                     self.targets[m["id"]]=goal
                     goals.add(goal)
+                    if not coins and reason=="разведка":
+                        scout_goals.add(goal)
+                        scout_steps.update(path)
                 else:
                     path=[]
                 if path:

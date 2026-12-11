@@ -174,3 +174,12 @@ class GameTest(unittest.TestCase):
         a["turnNo"]=10
         action=bot.plan(a)[0]["mice"][0]
         self.assertEqual(action["path"][-1],(6,1))
+
+    def test_scouts_cover_different_corridors(self):
+        cells={(x,0) for x in range(-12,13)} | {(0,y) for y in range(-12,13)}
+        a=dict(roundId="cross",turnNo=1,cells=sorted(cells),walls=[],
+               mice=[dict(id="a",position=(0,1),hp=100,speed=5),
+                     dict(id="b",position=(0,2),hp=100,speed=5)])
+        commands=Planner((30,30)).plan(a)[0]["mice"]
+        self.assertTrue(all(c.get("path") for c in commands))
+        self.assertFalse(set(commands[0]["path"]) & set(commands[1]["path"]))
