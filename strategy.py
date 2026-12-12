@@ -877,11 +877,16 @@ class Planner:
                         # would reward cutting inward through unexplored corridors.
                         entrance_angle=math.atan2(entrance[1]-anchor[1],entrance[0]-anchor[0])
                         rim_radius=radial(p)
+                        entrance_radius=radial(entrance)
                         def entrance_cost(cell):
                             angle=math.atan2(cell[1]-anchor[1],cell[0]-anchor[0])
                             arc=abs(math.remainder(angle-entrance_angle,math.tau))
-                            drift=max(0,abs(rim_radius-radial(cell))-4)
-                            return arc*rim_radius+drift*min(1.5,arc)
+                            # Transition from following the ring to approaching the
+                            # entrance itself once the angular gap is small.
+                            ring_weight=min(1,arc/.25)
+                            desired_radius=entrance_radius+(rim_radius-entrance_radius)*ring_weight
+                            drift=abs(desired_radius-radial(cell))
+                            return arc*rim_radius+drift
                         start_entrance_cost=entrance_cost(p)
                     route_remaining=approach_routes.get(p)
                     # On long trips, accept a longer approach to a frontier
