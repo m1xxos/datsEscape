@@ -3,7 +3,7 @@ import argparse
 import math
 import random
 import statistics
-from strategy import DIR, Planner, add, distance
+from strategy import BASE_SPEED, DIR, Planner, add, distance
 
 
 def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31, hazards=False, balls=False):
@@ -54,6 +54,8 @@ def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31, ha
                 if len(corridor)>=7 and start not in corridor and exit_cell not in corridor:
                     tracks.append((corridor,heading))
         for corridor,heading in rng.sample(tracks,min(len(tracks),len(floor)//230)):
+            for cell in corridor:
+                hatches.pop(cell,None)
             rolling.append([corridor,heading,rng.randrange(len(corridor)),rng.choice((-1,1))])
     opposite={"down":"up","right":"left"}
     planner=planner_type(add(exit_cell,center_error))
@@ -89,7 +91,7 @@ def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31, ha
             fringe={add(q,d) for q in fringe if q in floor for d in DIR.values()}-seen
             seen.update(fringe)
         arena=dict(roundId="bench",turnNo=t,size=(side,side),
-                   mice=[dict(id="m",position=p,hp=hp,speed=5,pocket={"coins":cargo,"cheese":cheese},
+                   mice=[dict(id="m",position=p,hp=hp,speed=BASE_SPEED,pocket={"coins":cargo,"cheese":cheese},
                               equipment={"cap":int(cap)})],
                    cells=sorted(seen&floor),walls=sorted(seen-floor),coins=sorted(seen&coins),
                    cheese=sorted(seen&food),caps=sorted(seen&caps),moves=moves,trapEvents=trap_events,
@@ -119,7 +121,7 @@ def trial(seed, planner_type=Planner, limit=140, center_error=(0,0), side=31, ha
         visited=[p]
         for dest in [p,*path]:
             if dest!=p:
-                assert distance(p,dest)==1 and len(path)<=5
+                assert distance(p,dest)==1 and len(path)<=BASE_SPEED
                 if dest not in floor:
                     reason="wall"
                     break

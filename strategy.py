@@ -582,6 +582,12 @@ class Planner:
         else:
             self.stranded=None
         danger = Counter(self.ball_forecast(turn))
+        next_ball_path=set()
+        for (position, direction), seen in self.ball_tracks.items():
+            if seen==turn:
+                sweep, heading=self.ball_sweep(position,direction)
+                following,_=self.ball_sweep(sweep[-1],heading)
+                next_ball_path.update(following)
         for p,active in self.traps.items():
             if turn>=active: danger[p] += 18
         for enemy in a.get("enemy") or []:
@@ -910,6 +916,8 @@ class Planner:
                         # Score the actual stop. A blocked or truncated route can
                         # return to the same tile even with different goals.
                         adjusted=score-12*max(0,repeats-1)
+                        if path[-1] in next_ball_path and not gear.get("cap") and goal!=center:
+                            adjusted-=32 if fragile else 15
                         if reason=="разведка":
                             adjusted-=1.1*sum(min(4,recent_walk[step]) for step in path)
                             adjusted-=2*(3-new_view(path,p))
