@@ -68,6 +68,7 @@ def main():
     parser.add_argument("--turns",type=int,help="остановиться после указанного числа записанных ходов")
     parser.add_argument("--combat",action="store_true",help="проверять выгодные открывающие рывки")
     parser.add_argument("--cohesion",action="store_true",help="держать отряд ближе к ведущей мыши")
+    parser.add_argument("--reuse-route",action="store_true",help="повторно использовать разведанный проход после респауна")
     parser.add_argument("--events",action="store_true",help="сохранять новые события /api/logs при запасе времени")
     args = parser.parse_args()
     if args.turns is not None and args.turns<1: parser.error("--turns должно быть положительным")
@@ -114,7 +115,7 @@ def main():
         if response.status in (401,403): raise SystemExit("Проверьте токен")
         try: return response.status,json.loads(raw)
         except ValueError: return response.status,{}
-    bot=Planner(tuple(args.center) if args.center else None,combat=args.combat,cohesion=args.cohesion)
+    bot=Planner(tuple(args.center) if args.center else None,combat=args.combat,cohesion=args.cohesion,reuse_route=args.reuse_route)
     seen=None
     for source in args.resume or []:
         with source.open() as recording:
@@ -174,7 +175,7 @@ def main():
                             conn.close()
                     forecast=[[x,y,severity] for (x,y),severity in bot.ball_forecast(a["turnNo"]).items()]
                     log.write(json.dumps(dict(arena=a,move=move,notes=notes,status=status,result=result,
-                                              events=events,ballForecast=forecast,remainingTurns=remaining,combat=args.combat,cohesion=args.cohesion))+"\n")
+                                              events=events,ballForecast=forecast,remainingTurns=remaining,combat=args.combat,cohesion=args.cohesion,reuse_route=args.reuse_route))+"\n")
                     frames+=1
                     if frames==args.turns: break
                     if status!=200 and move["mice"]: print(key,status,result,flush=True)

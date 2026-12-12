@@ -601,3 +601,19 @@ class GameTest(unittest.TestCase):
         bot.traps[(4,1)]=5
         move,_=bot.plan(arena)
         self.assertNotEqual(move["mice"][0]["path"][-1],(4,1))
+
+    def test_followup_squad_joins_connected_rim_route(self):
+        arena=dict(roundId="rim",turnNo=5,size=(823,823),walls=[],
+                   cells=[(x,411) for x in range(90,401)]+[(100,412),(411,411)],
+                   mice=[dict(id="new",hp=100,speed=8,position=(100,412))])
+        planner=Planner(reuse_route=True)
+        planner.observe(dict(arena,turnNo=1,mice=[dict(id="old",position=(400,411))]))
+        planner.safe_steps.update({(400,411),(411,411)})
+        planner.observe(dict(arena,turnNo=4,mice=[]))
+        _,notes=planner.plan(arena)
+        self.assertEqual(planner.expeditions,2)
+        self.assertEqual(notes[0]["routeEntrance"],None)
+        arena.update(turnNo=6,cells=arena["cells"]+[(100,415)],
+                     mice=[dict(id="new",hp=100,speed=8,position=(100,415))])
+        _,notes=planner.plan(arena)
+        self.assertEqual(notes[0]["routeEntrance"],(100,412))

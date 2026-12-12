@@ -50,9 +50,10 @@ def estimate_center(spawns, bound):
     return bound//2,bound//2
 
 class Planner:
-    def __init__(self, center=None, combat=False, cohesion=False):
+    def __init__(self, center=None, combat=False, cohesion=False, reuse_route=False):
         self.combat = combat
         self.cohesion = cohesion
+        self.reuse_route = reuse_route
         self.override = center
         self.round = None
         self.rim_model = None
@@ -72,6 +73,7 @@ class Planner:
         self.map_size = None
         self.teleports = set()
         self.had_mice = False
+        self.expeditions = 0
         self.visits, self.items, self.spawns = Counter(), {}, set()
         self.previous = {}
         self.blocked = set()
@@ -433,6 +435,7 @@ class Planner:
         fresh = (not self.had_mice and len(mice) in (5,7) and
                  all(m.get("hp")==100 and not m.get("immunityTurns") for m in mice))
         if mice and not self.had_mice:
+            self.expeditions+=1
             self.targets.clear()
             self.recent_positions.clear()
             self.recent_steps.clear()
@@ -646,6 +649,24 @@ class Planner:
                 sight_cache[key]=openings
             return sight_cache[key]
 
+        approach_routes={}
+        route_entrances=[]
+        if self.reuse_route and large_arena and self.expeditions>1:
+            side=min(self.map_size)
+            examined=set()
+            candidates=sorted((cell for cell in self.safe_steps if radial(cell)<side*.30),
+                              key=lambda cell:(radial(cell),cell))
+            for deepest in candidates:
+                if deepest in examined or deepest in self.walls:
+                    continue
+                routes=exit_distances if deepest in exit_distances else self.distances_to_exit(deepest)
+                examined.update(routes)
+                outer_radius=max(map(radial,routes))
+                if outer_radius>=side*.35:
+                    approach_routes=routes
+                    route_entrances=[cell for cell in routes
+                                     if radial(cell)>=max(side*.35,outer_radius-side*.06)]
+                    break
         enemy_positions = {tuple(enemy["position"]) for enemy in enemies}
         starts = {tuple(m["position"]) for m in mice}
         reserved, goals, commands, notes = set(), set(), [], []
@@ -675,6 +696,7 @@ class Planner:
             ordered_mice.insert(0,leader)
         for m in ordered_mice:
             scouting_exit=m["id"]==lead_scout
+            entrance=None
             p = tuple(m["position"])
             occupied = (starts-{p}) | enemy_positions
             speed = m.get("speed",BASE_SPEED)
@@ -846,6 +868,11 @@ class Planner:
                 previous_goal = self.targets.get(m["id"])
                 if center not in costs:
                     use_radius=self.map_size is not None and radial(p)>min(self.map_size)*.2
+                    # Rejoin the known approach from the rim after spawning elsewhere.
+                    if approach_routes and p not in approach_routes and use_radius:
+                        entrance=min(route_entrances,key=lambda cell:(
+                            distance(p,cell),approach_routes[cell],cell))
+                    route_remaining=approach_routes.get(p)
                     # On long trips, accept a longer approach to a frontier
                     # that opens a new route toward the exit.
                     approach_weight=.4 if origin_distance>40 else .7
@@ -860,7 +887,11 @@ class Planner:
                     for score,q,r in choices:
                         if r=="разведка":
                             approach=costs[q] if q in costs else costs[parents[q]]+2
-                            if use_radius:
+                            if entrance is not None:
+                                progress=distance(p,entrance)-distance(q,entrance)
+                            elif route_remaining is not None and q in approach_routes:
+                                progress=route_remaining-approach_routes[q]
+                            elif use_radius:
                                 progress=1.3*(radial(p)-radial(q))
                             else:
                                 progress=origin_distance-distance(q,center)
@@ -892,6 +923,9 @@ class Planner:
                             else:
                                 retreat=max(0,distance(q,center)-origin_distance)
                                 score=12+2*score-.5*retreat
+                                if (self.reuse_route and large_arena and self.expeditions==1
+                                        and not coins and not protection):
+                                    score-=12
                                 if scouting_exit and not (short_detour and protection):
                                     score=-30
                                 if critical and protection and short_detour:
@@ -1005,6 +1039,6 @@ class Planner:
             self.previous[m["id"]]=(turn,path)
             commands.append(cmd)
             notes.append(dict(id=m["id"],goal=goal,reason=reason,center=anchor,exitCandidate=center,
-                              leadScout=m["id"]==lead_scout,
+                              leadScout=m["id"]==lead_scout, routeEntrance=entrance,
                               alternatives=[(round(v,1),q,r) for v,q,r in sorted(choices,reverse=True)[:3]]))
         return {"roundId":self.round,"turnNo":turn,"mice":commands},notes
