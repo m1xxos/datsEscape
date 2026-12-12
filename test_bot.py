@@ -436,3 +436,14 @@ class GameTest(unittest.TestCase):
         self.assertNotIn("target",Planner((50,1)).plan(a)[0]["mice"][0])
         enemy["pocket"]={"cheese":1}
         self.assertNotIn("target",Planner((50,1),combat=True).plan(a)[0]["mice"][0])
+
+    def test_combat_mode_can_face_a_recovering_enemy(self):
+        a=self.arena()
+        a["mice"][0]["facing"]="up"
+        enemy=dict(id="rival",position=[3,1],hp=100,facing="right",dashCooldown=3)
+        a["enemy"]=[enemy]
+        move,_=Planner((50,1),combat=True).plan(a)
+        self.assertEqual(move["mice"][0],{"id":"a","facing":"right"})
+        enemy["dashCooldown"]=0
+        move,_=Planner((50,1),combat=True).plan(a)
+        self.assertNotEqual(move["mice"][0],{"id":"a","facing":"right"})

@@ -121,6 +121,33 @@ class Planner:
                 return min(candidates,key=lambda p:(p not in self.floor,p))
         return center
 
+    def strike_setup(self,mouse,enemies,danger):
+        pocket=mouse.get("pocket") or {}
+        if (not self.combat or pocket.get("coins") or mouse.get("hp",100)<80
+                or mouse.get("dashCooldown") or mouse.get("immunityTurns")):
+            return None
+        position=tuple(mouse["position"])
+        if danger[position]>=18:
+            return None
+        for enemy in enemies:
+            if (enemy.get("immunityTurns") or (enemy.get("equipment") or {}).get("armor")
+                    or (enemy.get("pocket") or {}).get("cheese") or enemy.get("dashCooldown",0)<3):
+                continue
+            target=tuple(enemy["position"])
+            reach=distance(position,target)
+            if not 1<=reach<=4:
+                continue
+            for name,(dx,dy) in DIR.items():
+                if name==mouse.get("facing") or target!=(position[0]+reach*dx,position[1]+reach*dy):
+                    continue
+                corridor=[(position[0]+step*dx,position[1]+step*dy) for step in range(1,reach)]
+                if any(q not in self.floor or q in self.walls or danger[q]>=18 for q in corridor):
+                    continue
+                head=DIR.get(enemy.get("facing"),(0,0))
+                if (dx,dy)==head or enemy.get("hp",100)<=20:
+                    return name
+        return None
+
     def defensive_facing(self,mouse,enemies):
         pocket=mouse.get("pocket") or {}
         hp=mouse.get("hp",100)
@@ -708,6 +735,9 @@ class Planner:
                 target_id,path,goal,boost=strike
                 cmd.update(target=target_id,path=path+[goal],boost=boost)
                 reason="добивание"
+            elif setup:=self.strike_setup(m,enemies,danger):
+                cmd["facing"]=setup
+                reason="подготовка рывка"
             else:
                 previous_goal = self.targets.get(m["id"])
                 if center not in costs:
