@@ -76,6 +76,7 @@ class Planner:
         self.last_turn = None
         self.last_positions = {}
         self.last_cargo = {}
+        self.recent_enemies = {}
         self.dropped_cargo = {}
         self.observed = Counter()
         self.targets = {}
@@ -349,6 +350,11 @@ class Planner:
         self.observed.update(visible)
         self.walls.update(coords(a.get("walls") or []))
         self.observe_balls(a,visible)
+        if self.combat:
+            self.recent_enemies={eid:(seen,e) for eid,(seen,e) in self.recent_enemies.items()
+                                 if turn-seen<=2}
+            for enemy in a.get("enemy") or []:
+                self.recent_enemies[enemy["id"]]=turn,enemy
         item_groups=("coins","cheese","boots","belts","armors","caps","bags")
         observed_items={
             tuple(row["position"] if key=="bags" else row[:2])
@@ -809,10 +815,11 @@ class Planner:
                         ranked.append((score,q,r))
                     choices=ranked
                 if self.combat and hp>=80 and not coins and not m.get("immunityTurns"):
-                    for enemy in enemies:
+                    for seen,enemy in self.recent_enemies.values():
+                        age=turn-seen
                         direction=DIR.get(enemy.get("facing"))
                         if (not direction or enemy.get("immunityTurns") or enemy.get("hp",100)>50
-                                or enemy.get("dashCooldown",0)<2 or (enemy.get("pocket") or {}).get("cheese")
+                                or enemy.get("dashCooldown",0)<2+age or (enemy.get("pocket") or {}).get("cheese")
                                 or (enemy.get("equipment") or {}).get("armor")):
                             continue
                         x,y=enemy["position"]
@@ -820,7 +827,7 @@ class Planner:
                             q=x-gap*direction[0],y-gap*direction[1]
                             cost=costs.get(q,math.inf)
                             if q!=p and q not in goals and q not in occupied and cost<=speed*2:
-                                choices.append((32-cost,q,"сближение"))
+                                choices.append((32-cost-8*age,q,"сближение"))
                 ranked=[]
                 for score,q,reason in choices:
                     if q==previous_goal and score>0:

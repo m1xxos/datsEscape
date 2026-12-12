@@ -480,3 +480,15 @@ class GameTest(unittest.TestCase):
         a.update(turnNo=5,bags=[],moves=[])
         bot.observe(a)
         self.assertFalse(bot.dropped_cargo)
+
+    def test_combat_scout_forgets_hidden_opponents_after_two_turns(self):
+        a=self.arena()
+        a["enemy"]=[dict(id="rival",position=[3,1],hp=30,facing="right",dashCooldown=4)]
+        b=Planner(combat=True)
+        b.observe(a)
+        a.update(turnNo=5,enemy=[])
+        b.observe(a)
+        self.assertIn("rival",b.recent_enemies)
+        a["turnNo"]=6
+        b.observe(a)
+        self.assertFalse(b.recent_enemies)
