@@ -882,7 +882,7 @@ class Planner:
                                         break
                                     cursor=parents[cursor]
                                 short_detour=cursor==p
-                            if critical and supplies.get("bags") and not self.visits[q]:
+                            if critical and not coins and supplies.get("bags") and not self.visits[q]:
                                 protection=True
                             if (exploring_exit and not short_detour and distance(q,center)>origin_distance
                                     and not (critical and protection)):
