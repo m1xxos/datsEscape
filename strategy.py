@@ -94,6 +94,13 @@ class Planner:
                 return center
         return estimate_center(self.spawns,bound)
 
+    def within_arena(self,point):
+        if self.map_size is None:
+            return True
+        x,y=point
+        width,height=self.map_size
+        return 0<=x<width and 0<=y<height
+
     def exit_target(self,center):
         if center not in self.walls and not self.visits[center] and any(add(center,d) not in self.walls for d in DIR.values()):
             return center
@@ -106,7 +113,7 @@ class Planner:
                 dy=radius-abs(dx)
                 ring.append((cx+dx,cy+dy))
                 if dy: ring.append((cx+dx,cy-dy))
-            candidates=[p for p in ring if p not in self.walls and not self.visits[p]
+            candidates=[p for p in ring if self.within_arena(p) and p not in self.walls and not self.visits[p]
                         and (p in self.floor or any(add(p,d) in self.floor for d in DIR.values()))]
             if candidates:
                 return min(candidates,key=lambda p:(p not in self.floor,p))
@@ -502,7 +509,7 @@ class Planner:
             if q not in unknown_area:
                 x,y=q
                 samples=((x+dx,y+dy) for dx in (-3,0,3) for dy in (-3,0,3))
-                unknown_area[q]=sum(s not in self.floor and s not in self.walls for s in samples)
+                unknown_area[q]=sum(self.within_arena(s) and s not in self.floor and s not in self.walls for s in samples)
             return unknown_area[q]
         enemies = a.get("enemy") or []
         sight_cache={}
@@ -586,7 +593,7 @@ class Planner:
                 if q not in frontier_openings:
                     neighbors=(add(q,direction) for direction in DIR.values())
                     frontier_openings[q]=sum(
-                        r not in self.floor and r not in self.walls and (q,r) not in self.blocked
+                        self.within_arena(r) and r not in self.floor and r not in self.walls and (q,r) not in self.blocked
                         for r in neighbors
                     )
                 openings=frontier_openings[q]
@@ -610,7 +617,7 @@ class Planner:
                     choices.append((score,q,reason))
                 for d in DIR.values():
                     r = add(q,d)
-                    if r in self.walls or (q,r) in self.blocked: continue
+                    if not self.within_arena(r) or r in self.walls or (q,r) in self.blocked: continue
                     if r not in self.floor:
                         if r not in self.walls and r not in goals and r not in parents:
                             parents[r]=q
@@ -778,7 +785,7 @@ class Planner:
                 if path:
                     cmd["path"]=path
                 else:
-                    direction = next((name for name,d in DIR.items() if add(p,d) not in self.floor and add(p,d) not in self.walls and (p,add(p,d)) not in self.blocked),None)
+                    direction = next((name for name,d in DIR.items() if self.within_arena(add(p,d)) and add(p,d) not in self.floor and add(p,d) not in self.walls and (p,add(p,d)) not in self.blocked),None)
                     if direction:
                         q=add(p,DIR[direction])
                         if q not in reserved and q not in occupied and danger[q]<18:

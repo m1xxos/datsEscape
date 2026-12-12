@@ -384,3 +384,9 @@ class GameTest(unittest.TestCase):
         early=Planner((150,150)).plan(a,remaining=300)[0]["mice"][0]
         self.assertEqual(late.get("target"),"rival")
         self.assertNotIn("target",early)
+
+    def test_scout_never_probes_outside_known_map(self):
+        a=dict(roundId="edge",turnNo=1,size=[8,8],cells=[[0,0]],walls=[[1,0],[0,1]],
+               mice=[dict(id="a",position=[0,0],hp=100,speed=5)])
+        command=Planner().plan(a)[0]["mice"][0]
+        self.assertNotIn("path",command)
