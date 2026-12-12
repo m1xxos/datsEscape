@@ -425,3 +425,14 @@ class GameTest(unittest.TestCase):
         self.assertNotIn("a",bot.targets)
         self.assertEqual(list(bot.recent_positions["a"]),[(2,1)])
         self.assertIn((9,1),bot.floor)
+
+    def test_combat_mode_can_open_with_safe_rear_strike(self):
+        a=self.arena()
+        a["mice"][0]["facing"]="right"
+        enemy=dict(id="rival",position=[3,1],hp=100,facing="right",dashCooldown=2,seenBy=["a"])
+        a["enemy"]=[enemy]
+        action=Planner((50,1),combat=True).plan(a)[0]["mice"][0]
+        self.assertEqual(action.get("target"),"rival")
+        self.assertNotIn("target",Planner((50,1)).plan(a)[0]["mice"][0])
+        enemy["pocket"]={"cheese":1}
+        self.assertNotIn("target",Planner((50,1),combat=True).plan(a)[0]["mice"][0])

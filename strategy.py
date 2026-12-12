@@ -47,7 +47,8 @@ def estimate_center(spawns, bound):
     return bound//2,bound//2
 
 class Planner:
-    def __init__(self, center=None):
+    def __init__(self, center=None, combat=False):
+        self.combat = combat
         self.override = center
         self.round = None
         self.rim_model = None
@@ -211,13 +212,24 @@ class Planner:
                        for _,_,_,(dx,dy),_ in team]
                 return sum(blows)-(max(blows) if armor else 0)
 
+            hunters={m["id"] for m in mice if m.get("hp",100)>=80 and not m.get("immunityTurns")
+                     and not (m.get("pocket") or {}).get("coins")}
             for n in range(1,len(candidates)+1):
                 for team in combinations(candidates,n):
                     if len({c[1] for c in team})!=n: continue
-                    if damage_against(team,current_facing)<enemy_hp: continue
+                    damage=damage_against(team,current_facing)
+                    finishing=damage>=enemy_hp
+                    if not finishing:
+                        opening=(self.combat and n==1 and damage>=50 and not armor
+                                 and not enemy_pocket.get("cheese") and enemy.get("dashCooldown",0)>=2
+                                 and team[0][0] in hunters and len(team[0][2])<=3)
+                        if not opening:
+                            continue
                     minimum_damage=min(damage_against(team,direction) for direction in DIR.values())
                     healable=min(100,enemy_hp+50*enemy_pocket.get("cheese",0))
                     cost=sum(1+len(c[2])*.05+c[4]*.4 for c in team)
+                    if not finishing:
+                        cost+=6
                     cost-=.2*min(5,enemy_pocket.get("coins",0))
                     if minimum_damage>=healable:
                         cost-=1.1

@@ -66,6 +66,7 @@ def main():
     parser.add_argument("--replay",type=Path,default=Path("runs")/f"{time.time_ns()}.jsonl")
     parser.add_argument("--resume",nargs="+",type=Path,help="записи тренировок в хронологическом порядке")
     parser.add_argument("--turns",type=int,help="остановиться после указанного числа записанных ходов")
+    parser.add_argument("--combat",action="store_true",help="проверять выгодные открывающие рывки")
     parser.add_argument("--events",action="store_true",help="сохранять новые события /api/logs при запасе времени")
     args = parser.parse_args()
     if args.turns is not None and args.turns<1: parser.error("--turns должно быть положительным")
@@ -107,7 +108,7 @@ def main():
         if response.status in (401,403): raise SystemExit("Проверьте токен")
         try: return response.status,json.loads(raw)
         except ValueError: return response.status,{}
-    bot=Planner(tuple(args.center) if args.center else None)
+    bot=Planner(tuple(args.center) if args.center else None,combat=args.combat)
     seen=None
     for source in args.resume or []:
         with source.open() as recording:
