@@ -108,16 +108,20 @@ def main():
         try: return response.status,json.loads(raw)
         except ValueError: return response.status,{}
     bot=Planner(tuple(args.center) if args.center else None)
+    seen=None
     for source in args.resume or []:
         with source.open() as recording:
             for line in recording:
-                bot.restore(json.loads(line))
+                frame=json.loads(line)
+                bot.restore(frame)
+                if frame.get("status")==200 and (frame.get("result") or {}).get("code",0)==0:
+                    arena=frame["arena"]
+                    seen=arena["roundId"],arena["turnNo"]
     args.replay.parent.mkdir(parents=True,exist_ok=True)
     recent_events=set()
     last_log_turn=None
     clock=RoundClock()
     last_schedule_turn=None
-    seen=None
     frames=0
     with args.replay.open("x",buffering=1) as log:
         print(host,args.replay,flush=True)
