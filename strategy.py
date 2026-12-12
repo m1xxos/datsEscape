@@ -669,6 +669,7 @@ class Planner:
                     # On long trips, accept a longer approach to a frontier
                     # that opens a new route toward the exit.
                     approach_weight=.4 if origin_distance>40 else .7
+                    urgent=coins and remaining*speed<2.2*origin_distance
                     # Rank borders by geographic progress minus approach cost. A nearby
                     # blind wall must not keep pulling a full courier away from the exit.
                     ranked=[]
@@ -679,7 +680,8 @@ class Planner:
                                 progress=1.3*(radial(p)-radial(q))
                             else:
                                 progress=origin_distance-distance(q,center)
-                            score=(2 if coins else 1.4)*progress-approach_weight*approach+2*information(q)-3*self.visits[q]
+                            direction_weight=3.0 if urgent else 2 if coins else 1.4
+                            score=direction_weight*progress-approach_weight*approach+2*information(q)-3*self.visits[q]
                             if q not in costs:
                                 score-=4*sum(add(q,d) in self.walls for d in DIR.values())
                         elif r=="добыча":
@@ -688,7 +690,7 @@ class Planner:
                             protection=(not cheese and supplies.get("cheese")) or (not gear.get("cap") and supplies.get("caps"))
                             if critical and supplies.get("bags") and not self.visits[q]:
                                 protection=True
-                            if coins>=cap and not (short_detour and protection):
+                            if (coins>=cap or urgent) and not (short_detour and protection):
                                 score=-30
                             else:
                                 retreat=max(0,distance(q,center)-distance(p,center))
