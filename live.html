@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DatsEscape Live</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080b16;color:#ebefff;font:14px system-ui,sans-serif}
+header{height:68px;display:flex;align-items:center;gap:22px;padding:0 24px;border-bottom:1px solid #252b49}
+h1{font-size:20px;letter-spacing:-.03em;margin:0}output{color:#a7b5d8}.live{color:#69f0bf}
+main{display:grid;grid-template-columns:1fr 250px;height:calc(100dvh - 68px)}
+section{position:relative;min-width:0;min-height:0}canvas{width:100%;height:100%;display:block;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+nav{position:absolute;top:14px;left:14px;display:flex;gap:6px;flex-wrap:wrap}
+button{color:#eaf1ff;background:#131b33;border:1px solid #36466c;border-radius:7px;padding:8px 11px;cursor:pointer}button[aria-pressed=true]{border-color:#6bf2ce;color:#8ef5dd}
+aside{padding:18px;border-left:1px solid #252b49;overflow:auto}h2{font-size:14px;margin:0 0 12px;color:#c7d2f3}.mouse{display:block;width:100%;text-align:left;margin-bottom:8px}.mouse small{display:block;color:#9daed7;margin-top:3px}.legend{margin-top:20px;color:#a7b5d8;line-height:1.9}
+@media(max-width:700px){main{grid-template-columns:1fr;grid-template-rows:minmax(55vh,1fr) auto}aside{border-left:0;border-top:1px solid #252b49}header{gap:10px;padding:0 12px}}
+</style>
+</head>
+<body>
+<header><h1>DatsEscape Live</h1><output id="status">Подключение…</output></header>
+<main><section><canvas id="map" aria-label="Карта арены"></canvas><nav>
+<button id="follow" aria-pressed="true">За отрядом</button><button id="center">Выход</button><button id="overview">Вся карта</button><button id="minus" aria-label="Отдалить">−</button><button id="plus" aria-label="Приблизить">+</button>
+</nav></section><aside><h2>Отряд</h2><div id="squad"></div><p class="legend"><span style="color:#67f2c0">●</span> Наши мыши<br><span style="color:#ff658a">●</span> Соперники и шары<br><span style="color:#ffd26e">◆</span> Монеты<br><span style="color:#ae90ff">◆</span> Мешки<br><span style="color:#91d9ff">◉</span> Предполагаемый выход</p></aside></main>
+<script>
+const $=id=>document.getElementById(id)
+const canvas=$('map'), ctx=canvas.getContext('2d')
+let state, zoom=19, camera=null, tracking=true, selected=null, drag=null
+let exit=null, arena=null, previousRound=null
+const size=()=>[canvas.clientWidth,canvas.clientHeight]
+const project=([x,y])=>{const [w,h]=size();return [w/2+(x-camera[0])*zoom,h/2+(y-camera[1])*zoom*.78]}
+function rect(p,color,margin=0){
+ const [x,y]=project(p), height=zoom*.78
+ ctx.fillStyle=color;ctx.fillRect(x-zoom/2+margin,y-height/2+margin,zoom-2*margin,height-2*margin)
+}
+function dot(p,color,r,diamond=false){
+ const [x,y]=project(p)
+ ctx.fillStyle=color;ctx.shadowColor=color;ctx.shadowBlur=zoom>6?10:0
+ ctx.beginPath()
+ if(diamond){ctx.moveTo(x,y-r);ctx.lineTo(x+r,y);ctx.lineTo(x,y+r);ctx.lineTo(x-r,y)}
+ else ctx.arc(x,y,r,0,Math.PI*2)
+ ctx.fill();ctx.shadowBlur=0
+}
+function draw(){
+ const [w,h]=size(), scale=devicePixelRatio||1
+ if(canvas.width!==Math.round(w*scale)||canvas.height!==Math.round(h*scale)){canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale)}
+ ctx.setTransform(scale,0,0,scale,0,0)
+ ctx.fillStyle='#080b16';ctx.fillRect(0,0,w,h)
+ if(!arena||!camera)return
+ const {frame,cells,walls}=state
+ const visible=p=>{const [x,y]=project(p);return x>-zoom&&x<w+zoom&&y>-zoom&&y<h+zoom}
+ const fresh=new Set((arena.cells||[]).map(p=>p.join(',')))
+ for(const p of cells)if(visible(p))rect(p,fresh.has(p.join(','))?'#182a4e':'#101a32',zoom>7?.45:0)
+ for(const [x,y,risk] of frame.ballForecast||[])if(visible([x,y]))rect([x,y],risk>=32?'#e343675b':'#e7803441')
+ for(const p of walls)if(visible(p)){
+  rect(p,'#1c203c')
+  if(zoom>5){
+   const [x,y]=project(p), top=y-zoom*.47
+   ctx.fillStyle='#353b60';ctx.fillRect(x-zoom/2,top,zoom,zoom*.67)
+   ctx.fillStyle='#676d95';ctx.fillRect(x-zoom/2,top,zoom,1)
+  }
+ }
+ if(exit&&visible(exit)){
+  const [x,y]=project(exit), r=Math.max(7,zoom*.75)
+  const beam=ctx.createLinearGradient(x,y,x,y-130)
+  beam.addColorStop(0,'#85dbff9a');beam.addColorStop(1,'#85dbff00')
+  ctx.fillStyle=beam;ctx.fillRect(x-r*.32,y-130,r*.64,130)
+  dot(exit,'#8bd2ff',r);dot(exit,'#d7f6ff',r*.58)
+ }
+ for(const [key,color,diamond] of [['coins','#ffd26e',true],['cheese','#ffac63',true],['bags','#ae90ff',true],['traps','#ff658a',false],['enemy','#ff658a',false]]){
+  for(const entry of arena[key]||[]){const p=entry.position||entry;if(visible(p))dot(p,color,Math.max(2,zoom*.23),diamond)}
+ }
+ for(const [index,m] of (arena.mice||[]).entries()){
+  const path=frame.move?.mice?.find(cmd=>cmd.id===m.id)?.path||[]
+  if(path.length){
+   ctx.beginPath();ctx.moveTo(...project(m.position));for(const p of path)ctx.lineTo(...project(p))
+   ctx.lineWidth=2;ctx.strokeStyle='#6bf2ce9a';ctx.stroke()
+  }
+  if(!visible(m.position))continue
+  dot(m.position,'#67f2c0',Math.max(3,zoom*.31))
+  if(zoom>7){
+   const [x,y]=project(m.position)
+   ctx.fillStyle='#e7fff8';ctx.font='bold 11px system-ui';ctx.fillText(String(index+1),x+6,y-7)
+  }
+ }
+}
+function setTracking(value){tracking=value;$('follow').setAttribute('aria-pressed',String(value))}
+function aim(){
+ const mice=arena?.mice||[]
+ const mouse=mice.find(m=>m.id===selected)||mice.find(m=>state.frame.notes?.find(n=>n.id===m.id&&n.leadScout))||mice[0]
+ if(mouse)camera=[...mouse.position]
+ else if(!camera)camera=exit||[0,0]
+}
+function update(data){
+ state=data
+ arena=data.frame?.arena
+ $('status').classList.toggle('live',!data.error&&!!arena)
+ if(!arena){$('status').textContent='Ожидаем данные арены';return}
+ exit=data.frame.notes?.find(n=>n.exitCandidate)?.exitCandidate||arena.size?.map(n=>Math.floor((n-1)/2))
+ if(previousRound!==arena.roundId){camera=null;selected=null;previousRound=arena.roundId}
+ if(tracking||!camera)aim()
+ const label=data.error?'Связь потеряна · последний кадр':data.source==='bot'?'Live · бот':'Live · наблюдение'
+ $('status').textContent=label+' · ход '+arena.turnNo
+ $('squad').replaceChildren(...(arena.mice||[]).map((m,index)=>{
+  const button=document.createElement('button'), small=document.createElement('small')
+  button.className='mouse'
+  const note=data.frame.notes?.find(n=>n.id===m.id)
+  button.textContent='Мышь '+(index+1)+(note?.leadScout?' · разведчик':'')
+  small.textContent=m.hp+' HP · монет '+(m.pocket?.coins||0)+(note?.reason?' · '+note.reason:'')
+  button.append(small)
+  button.onclick=()=>{selected=m.id;setTracking(true);aim();draw()}
+  return button
+ }))
+ if(!arena.mice?.length)$('squad').textContent='На карте пока нет наших мышей'
+ draw()
+}
+$('follow').onclick=()=>{selected=null;setTracking(true);zoom=19;aim();draw()}
+$('center').onclick=()=>{if(exit){camera=[...exit];setTracking(false);zoom=19;draw()}}
+$('overview').onclick=()=>{
+ if(!state?.cells.length)return
+ const [w,h]=size()
+ let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity
+ for(const [x,y] of [...state.cells,...(exit?[exit]:[])]){x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1)}
+ camera=[(x0+x1)/2,(y0+y1)/2];zoom=Math.max(.4,Math.min(25,(w-30)/(x1-x0+1),(h-80)/((y1-y0+1)*.78)))
+ setTracking(false);draw()
+}
+function adjustZoom(factor){zoom=Math.min(48,Math.max(.4,zoom*factor));draw()}
+$('plus').onclick=()=>adjustZoom(1.3);$('minus').onclick=()=>adjustZoom(1/1.3)
+canvas.addEventListener('wheel',e=>{e.preventDefault();adjustZoom(e.deltaY<0?1.15:1/1.15)},{passive:false})
+canvas.onpointerdown=e=>{if(camera){drag=[e.clientX,e.clientY,...camera];canvas.setPointerCapture(e.pointerId)}}
+canvas.onpointermove=e=>{if(drag){setTracking(false);camera=[drag[2]-(e.clientX-drag[0])/zoom,drag[3]-(e.clientY-drag[1])/(zoom*.78)];draw()}}
+canvas.onpointerup=canvas.onpointercancel=()=>{drag=null}
+new ResizeObserver(draw).observe(canvas)
+async function poll(){
+ try{const response=await fetch('/state');if(!response.ok)throw Error(response.status);update(await response.json())}
+ catch{$('status').textContent='Локальный сервер недоступен';$('status').classList.remove('live')}
+ finally{setTimeout(poll,700)}
+}
+poll()
+</script>
+</body>
+</html>
