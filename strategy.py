@@ -209,6 +209,11 @@ class Planner:
                 mid = m["id"]
                 if mid not in (enemy.get("seenBy") or []) or m.get("dashCooldown") or (pocket.get("coins") and mid not in late_carriers): continue
                 if m.get("hp",100)<=50 and pocket.get("cheese"): continue
+                # Attacking ends spawn protection. Use the longer protection
+                # to leave contested spawn corridors before taking ordinary duels.
+                if (m.get("immunityTurns",0)>=5 and
+                        (enemy.get("pocket") or {}).get("coins",0)<3):
+                    continue
                 facing = DIR.get(m.get("facing"))
                 if not facing: continue
                 stop = (target[0]-facing[0],target[1]-facing[1])

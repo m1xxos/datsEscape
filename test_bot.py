@@ -503,3 +503,14 @@ class GameTest(unittest.TestCase):
         self.assertEqual(len(move["mice"]),7)
         self.assertEqual(bot.spawns,{(4,1)})
         self.assertTrue(all("target" not in action for action in move["mice"]))
+
+    def test_long_spawn_immunity_is_preserved_against_empty_target(self):
+        a=self.arena()
+        a["mice"][0].update(facing="right",immunityTurns=7)
+        enemy=dict(id="rival",position=[3,1],hp=20,facing="right",seenBy=["a"])
+        a["enemy"]=[enemy]
+        action=Planner((50,1)).plan(a)[0]["mice"][0]
+        self.assertNotIn("target",action)
+        enemy["pocket"]={"coins":3}
+        action=Planner((50,1)).plan(a)[0]["mice"][0]
+        self.assertEqual(action.get("target"),"rival")
