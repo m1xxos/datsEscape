@@ -778,6 +778,19 @@ class Planner:
                                     score-=18
                         ranked.append((score,q,r))
                     choices=ranked
+                if self.combat and hp>=80 and not coins and not m.get("immunityTurns"):
+                    for enemy in enemies:
+                        direction=DIR.get(enemy.get("facing"))
+                        if (not direction or enemy.get("immunityTurns") or enemy.get("hp",100)>50
+                                or enemy.get("dashCooldown",0)<2 or (enemy.get("pocket") or {}).get("cheese")
+                                or (enemy.get("equipment") or {}).get("armor")):
+                            continue
+                        x,y=enemy["position"]
+                        for gap in (2,3):
+                            q=x-gap*direction[0],y-gap*direction[1]
+                            cost=costs.get(q,math.inf)
+                            if q!=p and q not in goals and q not in occupied and cost<=speed*2:
+                                choices.append((32-cost,q,"сближение"))
                 ranked=[]
                 for score,q,reason in choices:
                     if q==previous_goal and score>0:
