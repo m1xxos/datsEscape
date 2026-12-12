@@ -405,7 +405,7 @@ class Planner:
                 self.traps[cell] = turn+5
                 if e["type"]=="teleport":
                     self.teleports.add(cell)
-        fresh = (not self.had_mice and len(mice)==5 and
+        fresh = (not self.had_mice and len(mice) in (5,7) and
                  all(m.get("hp")==100 and not m.get("immunityTurns") for m in mice))
         if mice and not self.had_mice:
             self.targets.clear()
@@ -413,8 +413,8 @@ class Planner:
             self.recent_steps.clear()
             self.stranded=None
         self.had_mice=bool(mice)
-        if fresh and max(distance(mice[0]["position"],m["position"]) for m in mice)<=6:
-            self.spawns.add(tuple(round(sum(m["position"][i] for m in mice)/5) for i in (0,1)))
+        if fresh and max(distance(mice[0]["position"],m["position"]) for m in mice)<=max(6,len(mice)+1):
+            self.spawns.add(tuple(round(sum(m["position"][i] for m in mice)/len(mice)) for i in (0,1)))
         self.contested={q:until for q,until in self.contested.items() if until>=turn}
         self.blocked_starts={key:until for key,until in self.blocked_starts.items() if until>=turn}
         ball_hits={e["mouseId"] for e in a.get("trapEvents") or [] if e["type"]=="ball" and "mouseId" in e}
@@ -556,7 +556,7 @@ class Planner:
         center = self.exit_target(anchor)
         carrying=any((m.get("pocket") or {}).get("coins") for m in mice)
         exit_distances=self.distances_to_exit(center) if carrying else {}
-        # A stranded empty squad keeps all five mice from respawning.
+        # A stranded empty squad delays the full squad respawn.
         nearest=min(distance(m["position"],center) for m in mice)
         empty=not carrying
         if len(mice)<=2 and empty and nearest>100 and remaining>90:

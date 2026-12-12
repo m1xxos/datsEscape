@@ -492,3 +492,14 @@ class GameTest(unittest.TestCase):
         a["turnNo"]=6
         b.observe(a)
         self.assertFalse(b.recent_enemies)
+
+    def test_seven_mouse_spawn_and_eight_turn_immunity(self):
+        a=self.arena()
+        a["mice"]=[dict(id=str(i),position=[i+1,1],hp=100,speed=5,facing="right") for i in range(7)]
+        a["enemy"]=[dict(id="rival",position=[8,1],hp=20,facing="right",
+                         immunityTurns=8,seenBy=[m["id"] for m in a["mice"]])]
+        bot=Planner((50,1),combat=True)
+        move,_=bot.plan(a)
+        self.assertEqual(len(move["mice"]),7)
+        self.assertEqual(bot.spawns,{(4,1)})
+        self.assertTrue(all("target" not in action for action in move["mice"]))
