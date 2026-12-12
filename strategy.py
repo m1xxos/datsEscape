@@ -50,8 +50,9 @@ def estimate_center(spawns, bound):
     return bound//2,bound//2
 
 class Planner:
-    def __init__(self, center=None, combat=False):
+    def __init__(self, center=None, combat=False, cohesion=False):
         self.combat = combat
+        self.cohesion = cohesion
         self.override = center
         self.round = None
         self.rim_model = None
@@ -665,7 +666,14 @@ class Planner:
         fighters=[m for m in mice if m["id"]!=lead_scout]
         attacks,attack_ends=self.coordinated_attacks(fighters,enemies,danger,starts,late_carriers)
         reserved.update(attack_ends)
-        for m in sorted(mice,key=lambda m: -(m.get("pocket") or {}).get("coins",0)):
+        ordered_mice=sorted(mice,key=lambda m: -(m.get("pocket") or {}).get("coins",0))
+        formation_anchor=None
+        if self.cohesion and len(mice)>=2:
+            leader=ordered_mice[0] if carrying else next(
+                (m for m in mice if m["id"]==lead_scout),ordered_mice[0])
+            ordered_mice.remove(leader)
+            ordered_mice.insert(0,leader)
+        for m in ordered_mice:
             scouting_exit=m["id"]==lead_scout
             p = tuple(m["position"])
             occupied = (starts-{p}) | enemy_positions
@@ -903,7 +911,7 @@ class Planner:
                 for score,q,reason in choices:
                     if q==previous_goal and score>0:
                         score*=1.35
-                    if not coins and not scouting_exit and reason=="разведка" and scout_goals:
+                    if formation_anchor is None and not coins and not scouting_exit and reason=="разведка" and scout_goals:
                         separation=min(distance(q,g) for g in scout_goals)
                         spacing=20 if self.map_size and min(self.map_size)>=400 else 12
                         score-=1.5*max(0,spacing-separation)
@@ -941,6 +949,10 @@ class Planner:
                         adjusted=score-12*max(0,repeats-1)
                         if path[-1] in next_ball_path and not gear.get("cap") and goal!=center:
                             adjusted-=32 if fragile else 15
+                        if formation_anchor is not None and reason=="разведка":
+                            radius=max(4,speed)
+                            gap=distance(path[-1],formation_anchor)
+                            adjusted-=2.0*max(0,gap-radius)
                         if reason=="разведка":
                             adjusted-=1.1*sum(min(4,recent_walk[step]) for step in path)
                             adjusted-=2*(3-new_view(path,p))
@@ -975,6 +987,8 @@ class Planner:
                             cmd["path"]=path
                     if not path:
                         cmd["facing"]=list(DIR)[turn%4]
+            if self.cohesion and formation_anchor is None and len(mice)>=2:
+                formation_anchor=path[-1] if path else p
             reserved.add(path[-1] if path else p)
             self.previous[m["id"]]=(turn,path)
             commands.append(cmd)
