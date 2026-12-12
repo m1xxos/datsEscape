@@ -902,7 +902,8 @@ class Planner:
                         # along a resource-poor rim when there is time to scout inward.
                         route_length=start_entrance_cost+approach_routes[entrance]
                         detour_limit=math.inf if approach_routes is exit_distances else 2*origin_distance
-                        if route_length>min(remaining*speed,detour_limit):
+                        entry_budget=20*speed  # Leave most of the trip for exploration and delivery.
+                        if start_entrance_cost>entry_budget or route_length>min(remaining*speed,detour_limit):
                             entrance=None
                     route_remaining=approach_routes.get(p)
                     # On long trips, accept a longer approach to a frontier

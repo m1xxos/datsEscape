@@ -617,3 +617,7 @@ class GameTest(unittest.TestCase):
                      mice=[dict(id="new",hp=100,speed=8,position=(100,415))])
         _,notes=planner.plan(arena)
         self.assertEqual(notes[0]["routeEntrance"],(100,412))
+        arena.update(turnNo=7,cells=arena["cells"]+[(730,411)],
+                     mice=[dict(id="new",hp=100,speed=8,position=(730,411))])
+        _,notes=planner.plan(arena)
+        self.assertIsNone(notes[0]["routeEntrance"])
