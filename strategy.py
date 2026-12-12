@@ -737,7 +737,8 @@ class Planner:
                         score*=1.35
                     if not coins and reason=="разведка" and scout_goals:
                         separation=min(distance(q,g) for g in scout_goals)
-                        score-=1.5*max(0,12-separation)
+                        spacing=20 if self.map_size and min(self.map_size)>=400 else 12
+                        score-=1.5*max(0,spacing-separation)
                     ranked.append((score,q,reason))
                 choices=ranked
                 trail=Counter(self.recent_positions[m["id"]])
