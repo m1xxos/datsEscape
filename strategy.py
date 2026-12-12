@@ -853,6 +853,10 @@ class Planner:
                     # Rank borders by geographic progress minus approach cost. A nearby
                     # blind wall must not keep pulling a full courier away from the exit.
                     ranked=[]
+                    # Near the exit, exhaust local exploration before taking a long
+                    # detour for loot. Injured couriers can still seek protection.
+                    exploring_exit=(coins>0 and origin_distance<=5*speed and
+                                    any(reason=="разведка" for _,_,reason in choices))
                     for score,q,r in choices:
                         if r=="разведка":
                             approach=costs[q] if q in costs else costs[parents[q]]+2
@@ -880,6 +884,9 @@ class Planner:
                                 short_detour=cursor==p
                             if critical and supplies.get("bags") and not self.visits[q]:
                                 protection=True
+                            if (exploring_exit and not short_detour and distance(q,center)>origin_distance
+                                    and not (critical and protection)):
+                                continue
                             if (coins>=cap or urgent or (coins and not short_detour)) and not (short_detour and protection):
                                 score=-30
                             else:
