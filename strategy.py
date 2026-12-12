@@ -948,13 +948,18 @@ class Planner:
                         path=list(detours[prefix])
                     else:
                         path=desired[:speed]
-                    while path and (path[-1] in occupied or path[-1] in reserved): path.pop()
+                    while path:
+                        stop=path[-1]
+                        reactivates=self.traps.get(stop)==turn+1
+                        if stop not in occupied and stop not in reserved and not reactivates:
+                            break
+                        path.pop()
                     if path:
                         repeats=trail[path[-1]]
                         # Score the actual stop. A blocked or truncated route can
                         # return to the same tile even with different goals.
                         adjusted=score-12*max(0,repeats-1)
-                        if path[-1] in next_ball_path and not gear.get("cap") and goal!=center:
+                        if path[-1] in next_ball_path and not gear.get("cap") and path[-1]!=center:
                             adjusted-=32 if fragile else 15
                         if formation_anchor is not None and reason=="разведка":
                             radius=max(4,speed)

@@ -592,3 +592,12 @@ class GameTest(unittest.TestCase):
         a.update(turnNo=5,enemy=[dict(position=[1,1])])
         bot.observe(a)
         self.assertEqual(bot.items[1,1]["coins"],0)
+
+    def test_move_does_not_stop_on_trap_about_to_reactivate(self):
+        arena=self.arena()
+        bot=Planner((50,1))
+        bot.observe(arena)
+        arena.update(turnNo=4)
+        bot.traps[(4,1)]=5
+        move,_=bot.plan(arena)
+        self.assertNotEqual(move["mice"][0]["path"][-1],(4,1))
