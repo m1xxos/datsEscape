@@ -514,3 +514,20 @@ class GameTest(unittest.TestCase):
         enemy["pocket"]={"coins":3}
         action=Planner((50,1)).plan(a)[0]["mice"][0]
         self.assertEqual(action.get("target"),"rival")
+
+    def test_base_eight_speed_can_dash_eleven_steps(self):
+        a=self.arena()
+        a["cells"]=[[x,1] for x in range(20)]
+        a["mice"][0].update(position=[1,1],speed=8,facing="right")
+        a["enemy"]=[dict(id="rival",position=[13,1],hp=20,facing="right",seenBy=["a"])]
+        action=Planner((50,1)).plan(a)[0]["mice"][0]
+        self.assertEqual(action.get("target"),"rival")
+        self.assertEqual(len(action["path"]),12)
+
+    def test_observed_ball_cell_excludes_stationary_trap(self):
+        a=self.arena()
+        a["traps"]=[dict(position=[2,1],type="ball",facing="right",active=True)]
+        bot=Planner()
+        bot.observe(a)
+        self.assertIn((2,1),bot.safe_steps)
+        self.assertNotIn((3,1),bot.safe_steps)

@@ -4,6 +4,9 @@ import heapq
 import math
 from itertools import combinations
 
+BASE_SPEED = 8
+DASH_EXTRA_STEPS = 3
+
 DIR = {"up": (0,-1), "down": (0,1), "left": (-1,0), "right": (1,0)}
 
 def add(a,b):
@@ -171,7 +174,7 @@ class Planner:
             if (position[0]-start[0])*dx+(position[1]-start[1])*dy<0:
                 continue
             stop=position[0]-dx,position[1]-dy
-            reach=enemy.get("speed",5)+3
+            reach=enemy.get("speed",BASE_SPEED)+DASH_EXTRA_STEPS
             if distance(start,stop)>reach:
                 continue
             queue=deque([(start,0)])
@@ -218,7 +221,7 @@ class Planner:
                 if not facing: continue
                 stop = (target[0]-facing[0],target[1]-facing[1])
                 p = tuple(m["position"])
-                reach = m.get("speed",5)+3
+                reach = m.get("speed",BASE_SPEED)+DASH_EXTRA_STEPS
                 limit = reach+3*bool(pocket.get("cheese"))
                 if stop not in self.floor or stop in starts-{p} or distance(p,stop)>limit: continue
                 parents={p:None}
@@ -335,6 +338,9 @@ class Planner:
             swept,_=self.ball_sweep(p,d)
             self.ball_swept.update(q for q in swept if q in self.floor)
             self.ball_lanes.add(p)
+            # An observed ball position cannot contain a stationary trap.
+            if p not in self.traps:
+                self.safe_steps.add(p)
             for direction in (d,(-d[0],-d[1])):
                 cursor=add(p,direction)
                 while cursor in self.floor and cursor not in self.walls:
@@ -581,7 +587,7 @@ class Planner:
             if enemy.get("dashCooldown",0)>0: continue
             ex,ey = enemy["position"]
             dx,dy = DIR.get(enemy.get("facing"),(0,0))
-            reach = enemy.get("speed",5)+4+(3 if (enemy.get("pocket") or {}).get("cheese") else 0)
+            reach = enemy.get("speed",BASE_SPEED)+DASH_EXTRA_STEPS+1+(3 if (enemy.get("pocket") or {}).get("cheese") else 0)
             for x in range(-reach,reach+1):
                 for y in range(-reach+abs(x),reach-abs(x)+1):
                     if x*dx+y*dy>=0: danger[ex+x,ey+y] += 1
@@ -628,7 +634,7 @@ class Planner:
         # deliver the cargo, allowing for error in the estimated exit.
         late_carriers = {
             m["id"] for m in mice
-            if distance(m["position"],center)>remaining*m.get("speed",5)+24
+            if distance(m["position"],center)>remaining*m.get("speed",BASE_SPEED)+24
         } if remaining<=30 else set()
         attacks,attack_ends=self.coordinated_attacks(mice,enemies,danger,starts,late_carriers)
         reserved.update(attack_ends)
@@ -640,7 +646,7 @@ class Planner:
         for m in sorted(mice,key=lambda m: -(m.get("pocket") or {}).get("coins",0)):
             p = tuple(m["position"])
             occupied = (starts-{p}) | enemy_positions
-            speed = m.get("speed",5)
+            speed = m.get("speed",BASE_SPEED)
             origin_distance=distance(p,center)
             pocket = m.get("pocket") or {}
             coins, cheese = pocket.get("coins",0), pocket.get("cheese",0)
