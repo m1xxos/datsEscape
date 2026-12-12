@@ -91,10 +91,12 @@ function aim(){
  else if(!camera)camera=exit||[0,0]
 }
 function update(data){
+ document.querySelector('h1').textContent=data.final?'DatsEscape · Финал':'DatsEscape · Тренировка'
  state=data
  arena=data.frame?.arena
  $('status').classList.toggle('live',!data.error&&!!arena)
- if(!arena){$('status').textContent='Ожидаем данные арены';return}
+ if(data.error==='waiting'){$('status').textContent='Ожидаем начала раунда';return}
+ if(!arena){$('status').textContent=data.error?'Ошибка подключения · '+data.error:'Ожидаем данные арены';return}
  exit=data.frame.notes?.find(n=>n.exitCandidate)?.exitCandidate||arena.size?.map(n=>Math.floor((n-1)/2))
  if(previousRound!==arena.roundId){camera=null;selected=null;previousRound=arena.roundId}
  if(tracking||!camera)aim()

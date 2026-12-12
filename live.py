@@ -2,12 +2,17 @@
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
+from urllib.error import HTTPError
 from pathlib import Path
 import re
 import threading
 import time
 from urllib.request import Request, urlopen
 
+TRAINING = "games-test.datsteam.dev"
+FINAL = "games.datsteam.dev"
+HOST = TRAINING
 ROOT = Path(__file__).resolve().parent
 LOCK = threading.Lock()
 RECORDING = None
@@ -47,7 +52,10 @@ def snapshot():
                     if not line.endswith(b"\n"):
                         break
                     OFFSET += len(line)
-                    FRAME = json.loads(line)
+                    frame = json.loads(line)
+                    if frame.get("server", TRAINING) != HOST:
+                        continue
+                    FRAME = frame
                     collect(FRAME["arena"])
         age = time.time() - recording.stat().st_mtime if recording and FRAME else None
         if age is not None and age < 6:
@@ -55,13 +63,21 @@ def snapshot():
         if time.monotonic() - LAST_POLL >= 2:
             LAST_POLL = time.monotonic()
             try:
-                token = (ROOT / ".env.dats-token").read_text().strip()
-                req = Request("https://games-test.datsteam.dev/api/arena", headers={"X-Auth-Token": token})
+                token = os.getenv("DATS_TOKEN") or (ROOT / ".env.dats-token").read_text().strip()
+                req = Request(f"https://{HOST}/api/arena", headers={"X-Auth-Token": token})
                 with urlopen(req, timeout=3) as response:
                     arena = json.load(response)
                 collect(arena)
                 OBSERVER = dict(arena=arena)
                 ERROR = None
+            except HTTPError as error:
+                ERROR = f"HTTP {error.code}"
+                if error.code == 400:
+                    try:
+                        if json.load(error).get("errCode") == 23:
+                            ERROR = "waiting"
+                    except (ValueError, AttributeError):
+                        pass
             except (OSError, ValueError, KeyError) as error:
                 ERROR = type(error).__name__
         return dict(frame=OBSERVER or FRAME, cells=list(CELLS), walls=list(WALLS),
@@ -74,7 +90,7 @@ class Handler(BaseHTTPRequestHandler):
             body = (ROOT / "live.html").read_bytes()
             content_type = "text/html; charset=utf-8"
         elif self.path == "/state":
-            body = json.dumps(snapshot(), ensure_ascii=False).encode()
+            body = json.dumps(dict(snapshot(), final=HOST == FINAL), ensure_ascii=False).encode()
             content_type = "application/json; charset=utf-8"
         else:
             self.send_error(404)
@@ -93,7 +109,9 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Live map for DatsEscape")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--final", action="store_true")
     args = parser.parse_args()
+    HOST = FINAL if args.final else TRAINING
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         print(f"http://127.0.0.1:{args.port}/", flush=True)
         server.serve_forever()

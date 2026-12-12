@@ -174,7 +174,7 @@ def main():
                         except (OSError,http.client.HTTPException):
                             conn.close()
                     forecast=[[x,y,severity] for (x,y),severity in bot.ball_forecast(a["turnNo"]).items()]
-                    log.write(json.dumps(dict(arena=a,move=move,notes=notes,status=status,result=result,
+                    log.write(json.dumps(dict(server=host,arena=a,move=move,notes=notes,status=status,result=result,
                                               events=events,ballForecast=forecast,remainingTurns=remaining,combat=args.combat,cohesion=args.cohesion,reuse_route=args.reuse_route))+"\n")
                     frames+=1
                     if frames==args.turns: break
