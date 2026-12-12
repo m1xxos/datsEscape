@@ -579,3 +579,16 @@ class GameTest(unittest.TestCase):
         move,notes=Planner((0,10)).plan(arena)
         self.assertEqual(notes[0]["goal"],(28,10))
         self.assertEqual(move["mice"][0]["path"][0],(6,10))
+
+    def test_bag_remembers_leftover_coins_until_another_mouse_stops(self):
+        a=self.arena()
+        a.update(coins=[],bags=[dict(position=[1,1],coins=2)])
+        bot=Planner()
+        bot.observe(a)
+        a["mice"][0]["position"]=[2,1]
+        a.update(turnNo=4,bags=[dict(position=[1,1],coins=0)])
+        bot.observe(a)
+        self.assertEqual(bot.items[1,1]["coins"],2)
+        a.update(turnNo=5,enemy=[dict(position=[1,1])])
+        bot.observe(a)
+        self.assertEqual(bot.items[1,1]["coins"],0)

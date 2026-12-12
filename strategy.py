@@ -86,6 +86,7 @@ class Planner:
         self.stranded = None
         self.safe_steps = set()
         self.item_seen = {}
+        self.known_bags = {}
         self.recent_positions = {}
         self.recent_steps = {}
         self.ball_tracks = {}
@@ -374,6 +375,10 @@ class Planner:
             tuple(row["position"] if key=="bags" else row[:2])
             for key in item_groups for row in a.get(key) or []
         }
+        bags={tuple(bag["position"]):bag for bag in a.get("bags") or []}
+        occupied={tuple(m["position"]) for m in mice+[*(a.get("enemy") or [])]}
+        # A visible unoccupied bag hides its quantities. It still contains
+        # the leftovers seen last turn if nobody could have collected them.
         for p in visible | observed_items:
             self.items.pop(p,None)
             self.item_seen.pop(p,None)
@@ -383,8 +388,6 @@ class Planner:
                 loot = self.items.setdefault(pos,Counter())
                 loot[key] += row[2] if key!="bags" and len(row)>2 else 1
                 self.item_seen[pos]=turn
-        bags={tuple(bag["position"]):bag for bag in a.get("bags") or []}
-        occupied={tuple(m["position"]) for m in mice+[*(a.get("enemy") or [])]}
         if self.last_turn==turn-1:
             for outcome in a.get("moves") or []:
                 pos=tuple(outcome.get("position") or ())
@@ -396,11 +399,18 @@ class Planner:
             pos:(cargo,until) for pos,(cargo,until) in self.dropped_cargo.items()
             if until>=turn and pos not in occupied and (pos not in visible or pos in bags)
         }
+        previous_bags=self.known_bags if self.last_turn==turn-1 else {}
+        self.known_bags={}
         for pos,bag in bags.items():
             loot=self.items[pos]
-            for item,key in (("coins","coins"),("cheese","cheese"),("belt","belts"),
-                             ("armor","armors"),("cap","caps"),("boots","boots")):
-                loot[key]=max(loot[key],bag.get(item,0))
+            contents={key:bag[item] for item,key in (("coins","coins"),("cheese","cheese"),("belt","belts"),
+                      ("armor","armors"),("cap","caps"),("boots","boots")) if bag.get(item)}
+            if not contents and pos not in occupied:
+                contents=previous_bags.get(pos,{})
+            if contents:
+                self.known_bags[pos]=contents
+                for key,quantity in contents.items():
+                    loot[key]=max(loot[key],quantity)
             if any(k!="bags" and v for k,v in loot.items()):
                 loot["bags"]=0
         for p,loot in list(self.items.items()):
