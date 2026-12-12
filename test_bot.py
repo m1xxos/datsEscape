@@ -447,3 +447,14 @@ class GameTest(unittest.TestCase):
         enemy["dashCooldown"]=0
         move,_=Planner((50,1),combat=True).plan(a)
         self.assertNotEqual(move["mice"][0],{"id":"a","facing":"right"})
+
+    def test_equipped_carrier_avoids_active_teleporter(self):
+        a=self.arena()
+        a["coins"]=[]
+        a["mice"][0].update(pocket={"coins":5},equipment={"cap":1})
+        bot=Planner((10,1))
+        bot.observe(a)
+        bot.traps[(2,1)]=3
+        bot.teleports.add((2,1))
+        move,_=bot.plan(a)
+        self.assertNotIn((2,1),move["mice"][0].get("path",[]))

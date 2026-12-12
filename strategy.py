@@ -66,6 +66,7 @@ class Planner:
         self.round = rid
         self.floor, self.walls, self.traps = set(), set(), {}
         self.map_size = None
+        self.teleports = set()
         self.had_mice = False
         self.visits, self.items, self.spawns = Counter(), {}, set()
         self.previous = {}
@@ -379,7 +380,10 @@ class Planner:
                 del self.item_seen[p]
         for e in a.get("trapEvents") or []:
             if e["type"] in ("hatch","teleport"):
-                self.traps[tuple(e["position"])] = turn+5
+                cell=tuple(e["position"])
+                self.traps[cell] = turn+5
+                if e["type"]=="teleport":
+                    self.teleports.add(cell)
         fresh = (not self.had_mice and len(mice)==5 and
                  all(m.get("hp")==100 and not m.get("immunityTurns") for m in mice))
         if mice and not self.had_mice:
@@ -420,6 +424,7 @@ class Planner:
                         entrance=tuple(path[n-1])
                     if entrance is not None:
                         self.traps[entrance]=turn+5
+                        self.teleports.add(entrance)
                 if n<len(path) and move.get("reason") in ("wall","border","spawn"):
                     obstacle=tuple(path[n])
                     self.blocked.add((tuple(move["position"]),obstacle))
@@ -617,6 +622,8 @@ class Planner:
                 unsafe={q for q,value in danger.items() if value>=severity}
                 if hp<=50:
                     unsafe.update(q for q,activation in self.traps.items() if turn>=activation)
+            if coins>=3:
+                unsafe.update(q for q in self.teleports if turn>=self.traps[q])
             costs, parents = {p:0}, {}
             queue = [(0,p)]
             choices = []
