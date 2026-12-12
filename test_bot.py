@@ -387,6 +387,41 @@ class GameTest(unittest.TestCase):
         self.assertEqual(notes[0]["reason"],"выход")
         self.assertEqual(move["mice"][0]["path"][-1],(4,1))
 
+    def test_last_turn_exit_beats_healing(self):
+        a=self.arena()
+        a["mice"][0].update(hp=25,pocket={"cheese":1,"coins":4})
+        move,notes=Planner((5,1),combat=True,cohesion=True).plan(a,remaining=1)
+        self.assertEqual(move["mice"][0]["path"][-1],(5,1))
+        self.assertEqual(notes[0]["reason"],"выход")
+
+    def test_injured_courier_only_skips_heal_on_verified_approach(self):
+        for verified in (False,True):
+            a=self.arena()
+            a["mice"][0].update(hp=25,pocket={"cheese":1,"coins":4})
+            bot=Planner((4,1))
+            bot.observe(a)
+            if verified:
+                bot.safe_steps.update([(2,1),(3,1)])
+            a["turnNo"]+=1
+            cmd=bot.plan(a,remaining=30)[0]["mice"][0]
+            if verified:
+                self.assertEqual(cmd["path"][-1],(4,1))
+            else:
+                self.assertEqual(cmd["heal"],1)
+
+    def test_finish_respects_traps_and_squad_reservations(self):
+        a=self.arena()
+        a["mice"][0].update(hp=25,pocket={"cheese":1,"coins":4})
+        a["trapEvents"]=[dict(type="hatch",position=[3,1])]
+        bot=Planner((4,1))
+        bot.observe(a)
+        a.update(turnNo=10,trapEvents=[])
+        self.assertEqual(bot.plan(a,remaining=1)[0]["mice"][0]["heal"],1)
+        a["mice"].append(dict(id="b",position=[6,1],hp=25,pocket={"cheese":1,"coins":2}))
+        move,_=Planner((4,1)).plan(a,remaining=1)
+        self.assertEqual(move["mice"][0]["path"][-1],(4,1))
+        self.assertEqual(move["mice"][1]["heal"],1)
+
     def test_collision_memory_records_and_expires_endpoint(self):
         a=self.arena()
         bot=Planner((50,1))

@@ -577,6 +577,28 @@ class Planner:
                 queue.append(predecessor)
         return distances
 
+    def finish_path(self, mid, start, center, speed, turn, unavailable, verified):
+        # Weighted routing can prefer a longer path even on the final turn.
+        # Search only inside one move and never cut through occupied cells.
+        queue=deque([(start,[])])
+        seen={start}
+        while queue:
+            pos,path=queue.popleft()
+            for d in DIR.values():
+                q=add(pos,d)
+                if (q in seen or q not in self.floor or q in self.walls or q in unavailable
+                        or (pos,q) in self.blocked or (mid,pos,q) in self.blocked_starts
+                        or self.traps.get(q,math.inf)<=turn
+                        or distance(q,center)+len(path)+1>speed):
+                    continue
+                if q==center:
+                    return path+[q]
+                if verified and q not in self.safe_steps:
+                    continue
+                seen.add(q)
+                queue.append((q,path+[q]))
+        return []
+
     def escape_ball(self, mid, p, speed, center, danger, following, occupied, turn):
         # A visible sweep is a direct threat. After an unseen 75 HP hit near
         # the exit, a short diagonal displacement clears both possible axes.
@@ -922,7 +944,18 @@ class Planner:
             if coins and critical and hp<=25 and cheese==1:
                 escape=self.escape_ball(m["id"],p,speed,center,danger,next_ball_path,
                                         occupied|reserved,turn)
-            if escape:
+            finish=[]
+            if (coins and center==anchor and center in self.floor and origin_distance<=speed
+                    and (remaining<=1 or (hp<=50 and (cheese or defense)))):
+                unavailable=occupied|reserved|unsafe|{q for q,risk in danger.items() if risk>=24}
+                finish=self.finish_path(m["id"],p,center,speed,turn,unavailable,remaining>1)
+            if finish:
+                path=finish
+                goal=center
+                cmd["path"]=path
+                reason="выход"
+                goals.add(center)
+            elif escape:
                 path=escape
                 goal=path[-1]
                 cmd["path"]=path
