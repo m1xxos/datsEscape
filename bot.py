@@ -71,7 +71,12 @@ def main():
     args = parser.parse_args()
     if args.turns is not None and args.turns<1: parser.error("--turns должно быть положительным")
     if args.round_turns is not None and args.round_turns<1: parser.error("--round-turns должно быть положительным")
-    token = os.environ.get("DATS_TOKEN") or getpass.getpass("Токен DatsEscape: ")
+    token = os.environ.get("DATS_TOKEN")
+    token_path = Path(__file__).with_name(".env.dats-token")
+    if not token and token_path.is_file():
+        token = token_path.read_text(encoding="utf-8").strip()
+    if not token:
+        token = getpass.getpass("Токен DatsEscape: ")
     host = "games.datsteam.dev" if args.final else "games-test.datsteam.dev"
     conn = http.client.HTTPSConnection(host,timeout=4)
     via_proxy = bool(getproxies().get("https")) and not proxy_bypass(host)
