@@ -627,6 +627,11 @@ class Planner:
         } if remaining<=30 else set()
         attacks,attack_ends=self.coordinated_attacks(mice,enemies,danger,starts,late_carriers)
         reserved.update(attack_ends)
+        lead_scout=None
+        if self.map_size and min(self.map_size)>=400 and len(mice)>=3 and center not in self.floor:
+            candidates=[m for m in mice if m.get("hp",100)>75 and not (m.get("pocket") or {}).get("coins")]
+            if candidates:
+                lead_scout=min(candidates,key=lambda m:radial(tuple(m["position"])))["id"]
         for m in sorted(mice,key=lambda m: -(m.get("pocket") or {}).get("coins",0)):
             p = tuple(m["position"])
             occupied = (starts-{p}) | enemy_positions
@@ -792,7 +797,7 @@ class Planner:
                                 progress=1.3*(radial(p)-radial(q))
                             else:
                                 progress=origin_distance-distance(q,center)
-                            direction_weight=3.0 if urgent else 2 if coins else 1.4
+                            direction_weight=3.0 if urgent or m["id"]==lead_scout else 2 if coins else 1.4
                             score=direction_weight*progress-approach_weight*approach+2*information(q)-3*self.visits[q]
                             if q not in costs:
                                 score-=4*sum(add(q,d) in self.walls for d in DIR.values())
@@ -808,6 +813,8 @@ class Planner:
                             else:
                                 retreat=max(0,distance(q,center)-origin_distance)
                                 score=12+2*score-.5*retreat
+                                if m["id"]==lead_scout and retreat>0 and not protection:
+                                    score-=15
                                 if critical and protection and short_detour:
                                     score+=30
                                 if coins>=3 and not (short_detour and (protection or supplies.get("coins"))):
