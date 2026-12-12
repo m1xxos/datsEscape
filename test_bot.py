@@ -644,3 +644,14 @@ class GameTest(unittest.TestCase):
         self.assertFalse(planner.plan(arena)[0].get("recall"))
         arena.update(turnNo=18,cheese=[])
         self.assertTrue(planner.plan(arena)[0]["recall"])
+
+    def test_respawn_prefers_nearby_approach_over_deeper_distant_route(self):
+        floor=[(x,411) for x in range(90,401)]+[(x,411) for x in range(440,750)]
+        arena=dict(roundId="rim",turnNo=3,size=(823,823),walls=[],cells=floor,
+                   mice=[dict(id="new",hp=100,speed=8,position=(730,415))])
+        planner=Planner(reuse_route=True)
+        planner.observe(dict(arena,turnNo=1,mice=[dict(id="old",position=(400,411))]))
+        planner.safe_steps.update({(400,411),(440,411)})
+        planner.observe(dict(arena,turnNo=2,mice=[]))
+        _,notes=planner.plan(arena)
+        self.assertEqual(notes[0]["routeEntrance"],(730,411))

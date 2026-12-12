@@ -665,6 +665,8 @@ class Planner:
         if self.reuse_route and large_arena and self.expeditions>1:
             side=min(self.map_size)
             examined=set()
+            route_cost=math.inf
+            reference=tuple(max(mice,key=lambda m:(m.get("pocket") or {}).get("coins",0))["position"])
             candidates=sorted((cell for cell in self.safe_steps if radial(cell)<side*.30),
                               key=lambda cell:(radial(cell),cell))
             for deepest in candidates:
@@ -673,14 +675,20 @@ class Planner:
                 routes=exit_distances if deepest in exit_distances else self.distances_to_exit(deepest)
                 examined.update(routes)
                 outer_radius=max(map(radial,routes))
-                if outer_radius>=side*.35:
-                    approach_routes=routes
-                    route_entrances=[cell for cell in routes
-                                     if radial(cell)>=max(side*.35,outer_radius-side*.06)]
-                    inner_entrances=[cell for cell in route_entrances if radial(cell)<=side*.43]
-                    if inner_entrances:
-                        route_entrances=inner_entrances
+                if outer_radius<side*.35:
+                    continue
+                entrances=[cell for cell in routes
+                           if radial(cell)>=max(side*.35,outer_radius-side*.06)]
+                entrances=[cell for cell in entrances if radial(cell)<=side*.43] or entrances
+                if reference in routes:
+                    # Prefer a passage the leading mouse has already reached.
+                    approach_routes,route_entrances=routes,entrances
                     break
+                access=min(distance(reference,cell) for cell in entrances)
+                cost=access+radial(deepest)
+                if cost<route_cost:
+                    route_cost=cost
+                    approach_routes,route_entrances=routes,entrances
         enemy_positions = {tuple(enemy["position"]) for enemy in enemies}
         starts = {tuple(m["position"]) for m in mice}
         reserved, goals, commands, notes = set(), set(), [], []
