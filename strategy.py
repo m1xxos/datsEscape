@@ -666,6 +666,9 @@ class Planner:
                     approach_routes=routes
                     route_entrances=[cell for cell in routes
                                      if radial(cell)>=max(side*.35,outer_radius-side*.06)]
+                    inner_entrances=[cell for cell in route_entrances if radial(cell)<=side*.43]
+                    if inner_entrances:
+                        route_entrances=inner_entrances
                     break
         enemy_positions = {tuple(enemy["position"]) for enemy in enemies}
         starts = {tuple(m["position"]) for m in mice}
@@ -878,15 +881,16 @@ class Planner:
                         entrance_angle=math.atan2(entrance[1]-anchor[1],entrance[0]-anchor[0])
                         rim_radius=radial(p)
                         entrance_radius=radial(entrance)
+                        corridor_radius=min(rim_radius,min(self.map_size)*.43)
                         def entrance_cost(cell):
                             angle=math.atan2(cell[1]-anchor[1],cell[0]-anchor[0])
                             arc=abs(math.remainder(angle-entrance_angle,math.tau))
                             # Transition from following the ring to approaching the
                             # entrance itself once the angular gap is small.
                             ring_weight=min(1,arc/.25)
-                            desired_radius=entrance_radius+(rim_radius-entrance_radius)*ring_weight
+                            desired_radius=entrance_radius+(corridor_radius-entrance_radius)*ring_weight
                             drift=abs(desired_radius-radial(cell))
-                            return arc*rim_radius+drift
+                            return arc*corridor_radius+drift
                         start_entrance_cost=entrance_cost(p)
                         # Late arrivals can still search inward for a shorter path.
                         if start_entrance_cost+approach_routes[entrance]>remaining*speed:
