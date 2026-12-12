@@ -851,9 +851,18 @@ class Planner:
                             supplies=self.items.get(q,{})
                             short_detour=costs[q]<=speed*(4 if critical else 2)
                             protection=(not cheese and supplies.get("cheese")) or (not gear.get("cap") and supplies.get("caps"))
+                            if critical and coins and protection and not short_detour and turn-self.item_seen.get(q,turn)<=8:
+                                # Dijkstra's cost includes exposure to unknown traps. Count
+                                # actual steps before discarding nearby confirmed supplies.
+                                cursor=q
+                                for _ in range(speed*4):
+                                    if cursor==p:
+                                        break
+                                    cursor=parents[cursor]
+                                short_detour=cursor==p
                             if critical and supplies.get("bags") and not self.visits[q]:
                                 protection=True
-                            if (coins>=cap or urgent) and not (short_detour and protection):
+                            if (coins>=cap or urgent or (coins and not short_detour)) and not (short_detour and protection):
                                 score=-30
                             else:
                                 retreat=max(0,distance(q,center)-origin_distance)

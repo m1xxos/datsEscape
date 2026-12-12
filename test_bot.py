@@ -569,3 +569,13 @@ class GameTest(unittest.TestCase):
         bot.observe(a)
         self.assertNotIn((2,1),bot.traps)
         self.assertIn((2,1),bot.safe_steps)
+
+    def test_injured_full_courier_measures_cheese_detour_in_steps(self):
+        floor=[(x,10) for x in range(1,33)]
+        walls=[(x,y) for x in range(1,33) for y in (9,11)]
+        arena=dict(roundId="supplies",turnNo=3,cells=floor,walls=walls,
+                   cheese=[(28,10)],mice=[dict(id="m",hp=20,speed=8,position=(5,10),
+                                               pocket={"coins":5,"cheese":0})])
+        move,notes=Planner((0,10)).plan(arena)
+        self.assertEqual(notes[0]["goal"],(28,10))
+        self.assertEqual(move["mice"][0]["path"][0],(6,10))
