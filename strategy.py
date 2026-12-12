@@ -593,10 +593,21 @@ class Planner:
             ids=frozenset(m["id"] for m in mice)
             if self.stranded is None or self.stranded[0]!=ids or nearest<self.stranded[2]-12:
                 self.stranded=ids,turn,nearest
-            elif turn-self.stranded[1]>=25:
-                self.stranded=None
-                return dict(roundId=self.round,turnNo=turn,mice=[],recall=True),[
-                    dict(id=m["id"],reason="отзыв",center=center,goal=center,alternatives=[]) for m in mice]
+            else:
+                exhausted=self.reuse_route and all(m.get("hp",100)<=50
+                    and not (m.get("pocket") or {}).get("cheese")
+                    and not (m.get("equipment") or {}).get("cap")
+                    and tuple(m["position"]) not in exit_distances for m in mice)
+                nearby_supplies=exhausted and any(
+                    (loot.get("cheese") or loot.get("caps") or loot.get("coins"))
+                    and turn-self.item_seen.get(cell,turn)<=5
+                    and any(distance(m["position"],cell)<=2*m.get("speed",BASE_SPEED) for m in mice)
+                    for cell,loot in self.items.items())
+                stall_limit=14 if exhausted and not nearby_supplies else 25
+                if turn-self.stranded[1]>=stall_limit:
+                    self.stranded=None
+                    return dict(roundId=self.round,turnNo=turn,mice=[],recall=True),[
+                        dict(id=m["id"],reason="отзыв",center=center,goal=center,alternatives=[]) for m in mice]
         else:
             self.stranded=None
         danger = Counter(self.ball_forecast(turn))

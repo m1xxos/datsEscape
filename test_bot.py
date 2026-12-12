@@ -634,3 +634,13 @@ class GameTest(unittest.TestCase):
         move,notes=planner.plan(arena)
         self.assertEqual(notes[0]["routeRemaining"],300)
         self.assertEqual(move["mice"][0]["path"],[(x,411) for x in range(101,109)])
+
+    def test_stranded_injured_mouse_waits_for_nearby_cheese_before_recall(self):
+        arena=dict(roundId="rim",turnNo=3,size=(823,823),cells=[(101,411),(102,411)],
+                   mice=[dict(id="m",hp=50,speed=8,position=(101,411))])
+        planner=Planner(reuse_route=True)
+        planner.plan(arena)
+        arena.update(turnNo=17,cheese=[(102,411)])
+        self.assertFalse(planner.plan(arena)[0].get("recall"))
+        arena.update(turnNo=18,cheese=[])
+        self.assertTrue(planner.plan(arena)[0]["recall"])
