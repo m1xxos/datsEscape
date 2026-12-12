@@ -321,6 +321,32 @@ class GameTest(unittest.TestCase):
         action=Planner().plan(a)[0]["mice"][0]
         self.assertEqual(action["path"][0],(x,y-1))
 
+    def test_lead_scout_probes_center_before_collecting_loot(self):
+        center=(411,411)
+        floor={(x,411) for x in range(405,411)}
+        floor.update({(405,410),(405,409),(405,412)})
+        walls={(x+dx,y+dy) for x,y in floor for dx,dy in ((-1,0),(1,0),(0,-1),(0,1))
+               if (x+dx,y+dy) not in floor and (x+dx,y+dy)!=center}
+        arena=dict(roundId="rim",turnNo=3,size=(823,823),cells=sorted(floor),
+                   walls=sorted(walls),coins=[(405,410)],
+                   mice=[dict(id=str(i),position=position,speed=8,hp=100)
+                         for i,position in enumerate(((406,411),(405,409),(405,412)))])
+        for visible in (False,True):
+            with self.subTest(visible=visible):
+                arena["cells"]=sorted(floor | ({center} if visible else set()))
+                move,notes=Planner().plan(arena)
+                self.assertEqual(notes[0]["reason"],"выход")
+                self.assertEqual(move["mice"][0]["path"][-1],center)
+
+    def test_courier_uses_reachable_exit_before_loot_detour(self):
+        arena=self.arena()
+        arena["size"]=[823,823]
+        arena["mice"][0]["pocket"]={"coins":1}
+        arena["coins"]=[[2,1]]*4
+        move,notes=Planner((4,1)).plan(arena)
+        self.assertEqual(notes[0]["reason"],"выход")
+        self.assertEqual(move["mice"][0]["path"][-1],(4,1))
+
     def test_collision_memory_records_and_expires_endpoint(self):
         a=self.arena()
         bot=Planner((50,1))

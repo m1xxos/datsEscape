@@ -566,7 +566,8 @@ class Planner:
         anchor = self.current_center(bound)
         center = self.exit_target(anchor)
         carrying=any((m.get("pocket") or {}).get("coins") for m in mice)
-        exit_distances=self.distances_to_exit(center) if carrying else {}
+        large_arena=self.map_size is not None and min(self.map_size)>=400
+        exit_distances=self.distances_to_exit(center) if carrying or large_arena else {}
         # A stranded empty squad delays the full squad respawn.
         nearest=min(distance(m["position"],center) for m in mice)
         empty=not carrying
@@ -636,14 +637,16 @@ class Planner:
             m["id"] for m in mice
             if distance(m["position"],center)>remaining*m.get("speed",BASE_SPEED)+24
         } if remaining<=30 else set()
-        attacks,attack_ends=self.coordinated_attacks(mice,enemies,danger,starts,late_carriers)
-        reserved.update(attack_ends)
         lead_scout=None
-        if self.map_size and min(self.map_size)>=400 and len(mice)>=3 and center not in self.floor:
+        if large_arena and len(mice)>=2:
             candidates=[m for m in mice if m.get("hp",100)>75 and not (m.get("pocket") or {}).get("coins")]
             if candidates:
                 lead_scout=min(candidates,key=lambda m:radial(tuple(m["position"])))["id"]
+        fighters=[m for m in mice if m["id"]!=lead_scout]
+        attacks,attack_ends=self.coordinated_attacks(fighters,enemies,danger,starts,late_carriers)
+        reserved.update(attack_ends)
         for m in sorted(mice,key=lambda m: -(m.get("pocket") or {}).get("coins",0)):
+            scouting_exit=m["id"]==lead_scout
             p = tuple(m["position"])
             occupied = (starts-{p}) | enemy_positions
             speed = m.get("speed",BASE_SPEED)
@@ -670,7 +673,7 @@ class Planner:
             queue = [(0,p)]
             choices = []
             wall_alignment = {}
-            while queue and len(costs)<2400:
+            while queue and len(costs)<(5000 if scouting_exit and not choices else 2400):
                 cost,q = heapq.heappop(queue)
                 if cost!=costs[q]: continue
                 loot = self.items.get(q,{})
@@ -715,6 +718,8 @@ class Planner:
                         score = 1000-cost/speed
                     elif q==center and coins:
                         score = (1+15*coins)/(1+cost/speed)
+                    elif q==center and scouting_exit:
+                        score = 1000-cost/speed
                     elif not gain and not frontier and self.visits[q]:
                         score -= 3
                     choices.append((score,q,reason))
@@ -732,7 +737,10 @@ class Planner:
                             wall_line=sum(add(r,side) in self.walls for side in (flank,opposite))
                             wall_alignment[r]=wall_line
                             value /= 1+1.5*wall_line
-                            choices.append((value,r,"разведка"))
+                            if r==center and scouting_exit:
+                                choices.append((1000-(cost+2)/speed,r,"выход"))
+                            else:
+                                choices.append((value,r,"разведка"))
                         continue
                     risk=0
                     if r not in self.safe_steps:
@@ -747,13 +755,13 @@ class Planner:
                         costs[r],parents[r]=nc,q
                         heapq.heappush(queue,(nc,r))
             delivery=[]
-            if coins and center not in costs and (center not in goals or exit_distances.get(p,0)>speed):
+            if (coins or scouting_exit) and center not in costs and (center not in goals or exit_distances.get(p,0)>speed):
                 delivery=self.route_to_exit(p,center,danger,exit_distances)
                 if delivery:
                     cost=sum(1+danger[step] for step in delivery)
                     costs[center]=cost
                     score=(1+15*coins)/(1+cost/speed)
-                    if coins>=cap or remaining<25:
+                    if scouting_exit or coins>=cap or remaining<25:
                         score=1000-cost/speed
                     choices.append((score,center,"выход"))
             cmd = {"id":m["id"]}
@@ -761,14 +769,28 @@ class Planner:
             path = []
             strike = attacks.get(m["id"])
             direct_cost=costs.get(center,math.inf)
-            can_evacuate=direct_cost<=speed
+            can_evacuate=center in costs
+            if can_evacuate and delivery:
+                can_evacuate=len(delivery)<=speed and unsafe.isdisjoint(delivery)
+            elif can_evacuate:
+                step=center
+                for _ in range(speed):
+                    if step==p or step in unsafe:
+                        break
+                    step=parents[step]
+                can_evacuate=step==p
             defense=self.defensive_facing(m,enemies)
             if center in costs and coins:
                 ranked=[]
                 direct_value=(1+15*coins)/(1+direct_cost/speed)
+                # Cash out immediately when skipping the exit would require
+                # another turn. Loot detours must pay for their full round trip.
+                imminent=remaining*speed<=2*direct_cost or (large_arena and can_evacuate)
                 for score,q,r in choices:
                     added=min(cap-coins,self.items.get(q,{}).get("coins",0))
-                    if r=="добыча" and added and q in exit_distances:
+                    if r=="выход" and imminent:
+                        score=max(score,1000-direct_cost/speed)
+                    elif r=="добыча" and added and q in exit_distances and not imminent:
                         total_cost=costs[q]+exit_distances[q]
                         if total_cost>remaining*speed:
                             score=min(score,0)
@@ -787,7 +809,7 @@ class Planner:
                 target_id,path,goal,boost,finishing=strike
                 cmd.update(target=target_id,path=path+[goal],boost=boost)
                 reason="добивание" if finishing else "открывающий удар"
-            elif setup:=self.strike_setup(m,enemies,danger):
+            elif not scouting_exit and (setup:=self.strike_setup(m,enemies,danger)):
                 cmd["facing"]=setup
                 reason="подготовка рывка"
             else:
@@ -808,7 +830,7 @@ class Planner:
                                 progress=1.3*(radial(p)-radial(q))
                             else:
                                 progress=origin_distance-distance(q,center)
-                            direction_weight=3.0 if urgent or m["id"]==lead_scout else 2 if coins else 1.4
+                            direction_weight=3.0 if urgent or scouting_exit else 2 if coins else 1.4
                             score=direction_weight*progress-approach_weight*approach+2*information(q)-3*self.visits[q]
                             if q not in costs:
                                 score-=4*sum(add(q,d) in self.walls for d in DIR.values())
@@ -824,15 +846,15 @@ class Planner:
                             else:
                                 retreat=max(0,distance(q,center)-origin_distance)
                                 score=12+2*score-.5*retreat
-                                if m["id"]==lead_scout and retreat>0 and not protection:
-                                    score-=15
+                                if scouting_exit and not (short_detour and protection):
+                                    score=-30
                                 if critical and protection and short_detour:
                                     score+=30
                                 if coins>=3 and not (short_detour and (protection or supplies.get("coins"))):
                                     score-=18
                         ranked.append((score,q,r))
                     choices=ranked
-                if self.combat and hp>=80 and not coins and not m.get("immunityTurns"):
+                if self.combat and not scouting_exit and hp>=80 and not coins and not m.get("immunityTurns"):
                     for seen,enemy in self.recent_enemies.values():
                         age=turn-seen
                         direction=DIR.get(enemy.get("facing"))
@@ -850,7 +872,7 @@ class Planner:
                 for score,q,reason in choices:
                     if q==previous_goal and score>0:
                         score*=1.35
-                    if not coins and reason=="разведка" and scout_goals:
+                    if not coins and not scouting_exit and reason=="разведка" and scout_goals:
                         separation=min(distance(q,g) for g in scout_goals)
                         spacing=20 if self.map_size and min(self.map_size)>=400 else 12
                         score-=1.5*max(0,spacing-separation)
