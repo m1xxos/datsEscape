@@ -168,7 +168,7 @@ def main():
                             conn.close()
                     forecast=[[x,y,severity] for (x,y),severity in bot.ball_forecast(a["turnNo"]).items()]
                     log.write(json.dumps(dict(arena=a,move=move,notes=notes,status=status,result=result,
-                                              events=events,ballForecast=forecast,remainingTurns=remaining))+"\n")
+                                              events=events,ballForecast=forecast,remainingTurns=remaining,combat=args.combat))+"\n")
                     frames+=1
                     if frames==args.turns: break
                     if status!=200 and move["mice"]: print(key,status,result,flush=True)

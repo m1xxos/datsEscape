@@ -263,13 +263,13 @@ class Planner:
                         cost-=1.1
                     if not enemy.get("dashCooldown"):
                         cost+=.25
-                    groups.append((cost,enemy["id"],target,team))
+                    groups.append((cost,enemy["id"],target,team,finishing))
         attacks,ends,claimed={},set(),set()
-        for _,eid,target,team in sorted(groups,key=lambda row:row[0]):
+        for _,eid,target,team,finishing in sorted(groups,key=lambda row:row[0]):
             if eid in claimed or any(mid in attacks or stop in ends for mid,stop,*_ in team): continue
             claimed.add(eid)
             for mid,stop,path,_,boost in team:
-                attacks[mid]=(eid,path,target,boost)
+                attacks[mid]=(eid,path,target,boost,finishing)
                 ends.add(stop)
         return attacks,ends
 
@@ -739,9 +739,9 @@ class Planner:
                 cmd["facing"]=defense
                 reason="защита от рывка"
             elif strike:
-                target_id,path,goal,boost=strike
+                target_id,path,goal,boost,finishing=strike
                 cmd.update(target=target_id,path=path+[goal],boost=boost)
-                reason="добивание"
+                reason="добивание" if finishing else "открывающий удар"
             elif setup:=self.strike_setup(m,enemies,danger):
                 cmd["facing"]=setup
                 reason="подготовка рывка"

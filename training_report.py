@@ -19,6 +19,7 @@ def summarize_frames(records):
     frames = steps = missed = gained = peak = 0
     previous = None
     deaths = Counter()
+    combat_commands = Counter()
     lost_cargo = 0
     event_lines = 0
     round_score = {}
@@ -70,6 +71,9 @@ def summarize_frames(records):
                 gained+=sum(max(0,v-previous[2][k]) for k,v in cargo.items() if k in previous[2])
         previous=a["roundId"],a["turnNo"],cargo
         statuses[str(frame["status"])]+=1
+        if frame["status"]==200 and (frame.get("result") or {}).get("code",0)==0:
+            combat_commands.update(note["reason"] for note in frame.get("notes") or []
+                                   if note.get("reason") in ("добивание","открывающий удар","подготовка рывка","сближение"))
         for m in moves:
             steps+=m.get("steps",0)
             outcomes[m.get("reason") or "completed"]+=1
@@ -79,7 +83,8 @@ def summarize_frames(records):
                 observed_coin_increases=gained,peak_squad_cargo=peak,confirmed_deaths=deaths,
                 explored_cells=len(explored),closest_loaded=closest_loaded,
                 last_observed_coins_on_death=lost_cargo,event_lines=event_lines,
-                score_from_logged_events=round_score,outcomes=outcomes,actions=actions)
+                score_from_logged_events=round_score,outcomes=outcomes,actions=actions,
+                accepted_combat_commands=combat_commands)
 
 
 def summarize(path):
