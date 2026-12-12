@@ -529,12 +529,14 @@ class Planner:
         reserved, goals, commands, notes = set(), set(), [], []
         scout_goals = set()
         scout_steps = Counter()
+        frontier_openings = {}
         attacks,attack_ends=self.coordinated_attacks(mice,enemies,danger,starts)
         reserved.update(attack_ends)
         for m in sorted(mice,key=lambda m: -(m.get("pocket") or {}).get("coins",0)):
             p = tuple(m["position"])
             occupied = (starts-{p}) | enemy_positions
             speed = m.get("speed",5)
+            origin_distance=distance(p,center)
             pocket = m.get("pocket") or {}
             coins, cheese = pocket.get("coins",0), pocket.get("cheese",0)
             gear = m.get("equipment") or {}
@@ -574,8 +576,14 @@ class Planner:
                     else:
                         gain += 2
                 gain = gain*max(.1,1-age/34)+survival_gain
-                progress = distance(p,center)-distance(q,center)
-                openings = sum(add(q,d) not in self.floor and add(q,d) not in self.walls and (q,add(q,d)) not in self.blocked for d in DIR.values())
+                progress = origin_distance-distance(q,center)
+                if q not in frontier_openings:
+                    neighbors=(add(q,direction) for direction in DIR.values())
+                    frontier_openings[q]=sum(
+                        r not in self.floor and r not in self.walls and (q,r) not in self.blocked
+                        for r in neighbors
+                    )
+                openings=frontier_openings[q]
                 frontier = openings>0
                 discovery = (6+2*openings)/(1+.15*self.observed[q]) if frontier else 0
                 reward = gain + discovery + max(-20,min(24,progress))*(1.4 if coins else .8)
@@ -600,7 +608,7 @@ class Planner:
                     if r not in self.floor:
                         if r not in self.walls and r not in goals and r not in parents:
                             parents[r]=q
-                            value=(7+max(-4,min(20,.8*(distance(p,center)-distance(r,center)))))/(1+(cost+2)/speed)
+                            value=(7+max(-4,min(20,.8*(origin_distance-distance(r,center)))))/(1+(cost+2)/speed)
                             # A blind step alongside a continuous wall often hits its next tile.
                             flank=(-d[1],d[0])
                             opposite=(-flank[0],-flank[1])
@@ -664,7 +672,6 @@ class Planner:
             else:
                 previous_goal = self.targets.get(m["id"])
                 if center not in costs:
-                    origin_distance=distance(p,center)
                     use_radius=self.map_size is not None and radial(p)>min(self.map_size)*.2
                     # On long trips, accept a longer approach to a frontier
                     # that opens a new route toward the exit.
@@ -693,7 +700,7 @@ class Planner:
                             if (coins>=cap or urgent) and not (short_detour and protection):
                                 score=-30
                             else:
-                                retreat=max(0,distance(q,center)-distance(p,center))
+                                retreat=max(0,distance(q,center)-origin_distance)
                                 score=12+2*score-.5*retreat
                                 if critical and protection and short_detour:
                                     score+=30
