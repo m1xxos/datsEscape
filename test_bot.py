@@ -390,3 +390,13 @@ class GameTest(unittest.TestCase):
                mice=[dict(id="a",position=[0,0],hp=100,speed=5)])
         command=Planner().plan(a)[0]["mice"][0]
         self.assertNotIn("path",command)
+
+    def test_teleport_before_first_step_is_learned(self):
+        a=self.arena()
+        bot=Planner((50,1))
+        bot.plan(a)
+        a.update(turnNo=4,moves=[dict(mouseId="a",steps=0,reason="teleport",position=[8,1])])
+        a["mice"][0]["position"]=[8,1]
+        bot.observe(a)
+        self.assertIn((1,1),bot.traps)
+        self.assertNotIn((8,1),bot.traps)

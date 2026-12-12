@@ -71,6 +71,7 @@ class Planner:
         self.blocked = set()
         self.contested = {}
         self.last_turn = None
+        self.last_positions = {}
         self.observed = Counter()
         self.targets = {}
         self.stranded = None
@@ -369,8 +370,12 @@ class Planner:
                     trail.extend(traveled)
                 if reason=="trap" and move["mouseId"] not in ball_hits:
                     self.traps[tuple(move["position"])]=turn+5
-                if reason=="teleport" and 0<n<=len(path):
-                    self.traps[tuple(path[n-1])]=turn+5
+                if reason=="teleport":
+                    entrance=self.last_positions.get(move["mouseId"]) if n==0 else None
+                    if 0<n<=len(path):
+                        entrance=tuple(path[n-1])
+                    if entrance is not None:
+                        self.traps[entrance]=turn+5
                 if n<len(path) and move.get("reason") in ("wall","border","spawn"):
                     obstacle=tuple(path[n])
                     self.blocked.add((tuple(move["position"]),obstacle))
@@ -378,6 +383,7 @@ class Planner:
                         self.walls.add(obstacle)
         self.previous = {}
         self.last_turn = turn
+        self.last_positions = {m["id"]:tuple(m["position"]) for m in mice}
     def restore(self, frame):
         a=frame["arena"]
         self.observe(a)
