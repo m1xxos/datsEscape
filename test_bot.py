@@ -400,3 +400,14 @@ class GameTest(unittest.TestCase):
         bot.observe(a)
         self.assertIn((1,1),bot.traps)
         self.assertNotIn((8,1),bot.traps)
+
+    def test_inactive_hatch_is_not_recorded_as_safe_floor(self):
+        a=self.arena()
+        bot=Planner((50,1))
+        bot.observe(a)
+        bot.traps[(2,1)]=8
+        bot.previous={"a":(3,[(2,1),(3,1)])}
+        a.update(turnNo=4,moves=[dict(mouseId="a",action="move",steps=2,position=[3,1])])
+        bot.observe(a)
+        self.assertNotIn((2,1),bot.safe_steps)
+        self.assertIn((3,1),bot.safe_steps)

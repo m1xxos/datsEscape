@@ -365,7 +365,7 @@ class Planner:
                 if move.get("action") in ("dash","move"):
                     safe_count=n-1 if reason in ("trap","teleport") else n
                     traveled=[tuple(q) for q in path[:max(0,safe_count)]]
-                    self.safe_steps.update(traveled)
+                    self.safe_steps.update(q for q in traveled if q not in self.traps)
                     trail=self.recent_steps.setdefault(move["mouseId"],deque(maxlen=65))
                     trail.extend(traveled)
                 if reason=="trap" and move["mouseId"] not in ball_hits:
@@ -381,6 +381,7 @@ class Planner:
                     self.blocked.add((tuple(move["position"]),obstacle))
                     if move["reason"] in ("wall","border"):
                         self.walls.add(obstacle)
+        self.safe_steps.difference_update(self.traps)
         self.previous = {}
         self.last_turn = turn
         self.last_positions = {m["id"]:tuple(m["position"]) for m in mice}
