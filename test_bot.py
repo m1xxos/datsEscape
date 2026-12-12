@@ -557,3 +557,15 @@ class GameTest(unittest.TestCase):
         bot.observe(a)
         self.assertIn((2,1),bot.safe_steps)
         self.assertNotIn((3,1),bot.safe_steps)
+
+    def test_generic_trap_result_on_observed_ball_cell_does_not_invent_hatch(self):
+        a=self.arena()
+        bot=Planner()
+        bot.observe(a)
+        bot.traps[(2,1)]=6
+        bot.previous["a"]=(a["turnNo"],[(2,1)])
+        a.update(turnNo=a["turnNo"]+1,traps=[dict(type="ball",position=[2,1],facing="right")],
+                 moves=[dict(mouseId="a",action="move",reason="trap",steps=1,position=[2,1])])
+        bot.observe(a)
+        self.assertNotIn((2,1),bot.traps)
+        self.assertIn((2,1),bot.safe_steps)

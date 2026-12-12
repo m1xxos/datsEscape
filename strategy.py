@@ -92,6 +92,7 @@ class Planner:
         self.ball_last_seen = {}
         self.ball_lanes = set()
         self.ball_swept = set()
+        self.observed_ball_cells = set()
 
     def current_center(self,bound):
         if self.override: return self.override
@@ -339,8 +340,10 @@ class Planner:
             self.ball_swept.update(q for q in swept if q in self.floor)
             self.ball_lanes.add(p)
             # An observed ball position cannot contain a stationary trap.
-            if p not in self.traps:
-                self.safe_steps.add(p)
+            self.observed_ball_cells.add(p)
+            self.traps.pop(p,None)
+            self.teleports.discard(p)
+            self.safe_steps.add(p)
             for direction in (d,(-d[0],-d[1])):
                 cursor=add(p,direction)
                 while cursor in self.floor and cursor not in self.walls:
@@ -452,7 +455,8 @@ class Planner:
                     self.safe_steps.update(q for q in traveled if q not in self.traps)
                     trail=self.recent_steps.setdefault(move["mouseId"],deque(maxlen=65))
                     trail.extend(traveled)
-                if reason=="trap" and move["mouseId"] not in ball_hits:
+                if (reason=="trap" and move["mouseId"] not in ball_hits and
+                        tuple(move["position"]) not in self.observed_ball_cells):
                     self.traps[tuple(move["position"])]=turn+5
                 if reason=="teleport":
                     entrance=self.last_positions.get(move["mouseId"]) if n==0 else None
