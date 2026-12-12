@@ -575,6 +575,7 @@ class Planner:
             costs, parents = {p:0}, {}
             queue = [(0,p)]
             choices = []
+            wall_alignment = {}
             while queue and len(costs)<2400:
                 cost,q = heapq.heappop(queue)
                 if cost!=costs[q]: continue
@@ -632,6 +633,7 @@ class Planner:
                             flank=(-d[1],d[0])
                             opposite=(-flank[0],-flank[1])
                             wall_line=sum(add(r,side) in self.walls for side in (flank,opposite))
+                            wall_alignment[r]=wall_line
                             value /= 1+1.5*wall_line
                             choices.append((value,r,"разведка"))
                         continue
@@ -710,6 +712,7 @@ class Planner:
                             score=direction_weight*progress-approach_weight*approach+2*information(q)-3*self.visits[q]
                             if q not in costs:
                                 score-=4*sum(add(q,d) in self.walls for d in DIR.values())
+                                score-=4*wall_alignment.get(q,0)
                         elif r=="добыча":
                             supplies=self.items.get(q,{})
                             short_detour=costs[q]<=speed*(4 if critical else 2)
