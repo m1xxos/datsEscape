@@ -655,3 +655,14 @@ class GameTest(unittest.TestCase):
         planner.observe(dict(arena,turnNo=2,mice=[]))
         _,notes=planner.plan(arena)
         self.assertEqual(notes[0]["routeEntrance"],(730,411))
+
+    def test_respawn_is_detected_when_api_skips_empty_snapshot(self):
+        arena=self.arena()
+        planner=Planner(reuse_route=True)
+        planner.observe(arena)
+        arena.update(turnNo=9,mice=[dict(id="new",position=[1,1],hp=100)])
+        planner.observe(arena)
+        self.assertEqual(planner.expeditions,2)
+        arena.update(turnNo=10)
+        planner.observe(arena)
+        self.assertEqual(planner.expeditions,2)

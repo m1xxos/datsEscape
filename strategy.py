@@ -72,7 +72,6 @@ class Planner:
         self.floor, self.walls, self.traps = set(), set(), {}
         self.map_size = None
         self.teleports = set()
-        self.had_mice = False
         self.expeditions = 0
         self.visits, self.items, self.spawns = Counter(), {}, set()
         self.previous = {}
@@ -432,15 +431,16 @@ class Planner:
                 self.traps[cell] = turn+5
                 if e["type"]=="teleport":
                     self.teleports.add(cell)
-        fresh = (not self.had_mice and len(mice) in (5,7) and
+        mouse_ids={m["id"] for m in mice}
+        new_expedition=bool(mouse_ids) and mouse_ids.isdisjoint(self.last_positions)
+        fresh = (new_expedition and len(mice) in (5,7) and
                  all(m.get("hp")==100 and not m.get("immunityTurns") for m in mice))
-        if mice and not self.had_mice:
+        if new_expedition:
             self.expeditions+=1
             self.targets.clear()
             self.recent_positions.clear()
             self.recent_steps.clear()
             self.stranded=None
-        self.had_mice=bool(mice)
         if fresh and max(distance(mice[0]["position"],m["position"]) for m in mice)<=max(6,len(mice)+1):
             self.spawns.add(tuple(round(sum(m["position"][i] for m in mice)/len(mice)) for i in (0,1)))
         self.contested={q:until for q,until in self.contested.items() if until>=turn}
