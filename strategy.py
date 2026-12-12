@@ -156,7 +156,7 @@ class Planner:
         best=min(DIR,key=lambda name:incoming_damage(DIR[name]))
         return best if incoming_damage(DIR[best])<hp else None
 
-    def coordinated_attacks(self, mice, enemies, danger, starts):
+    def coordinated_attacks(self, mice, enemies, danger, starts, late_carriers=()):
         """Collect legal approaches, then reserve the cheapest lethal group."""
         groups = []
         for enemy in enemies:
@@ -166,7 +166,7 @@ class Planner:
             for m in mice:
                 pocket = m.get("pocket") or {}
                 mid = m["id"]
-                if mid not in (enemy.get("seenBy") or []) or m.get("dashCooldown") or pocket.get("coins"): continue
+                if mid not in (enemy.get("seenBy") or []) or m.get("dashCooldown") or (pocket.get("coins") and mid not in late_carriers): continue
                 if m.get("hp",100)<=50 and pocket.get("cheese"): continue
                 facing = DIR.get(m.get("facing"))
                 if not facing: continue
@@ -530,7 +530,13 @@ class Planner:
         scout_goals = set()
         scout_steps = Counter()
         frontier_openings = {}
-        attacks,attack_ends=self.coordinated_attacks(mice,enemies,danger,starts)
+        # Permit a finishing strike when even an unobstructed route cannot
+        # deliver the cargo, allowing for error in the estimated exit.
+        late_carriers = {
+            m["id"] for m in mice
+            if distance(m["position"],center)>remaining*m.get("speed",5)+24
+        } if remaining<=30 else set()
+        attacks,attack_ends=self.coordinated_attacks(mice,enemies,danger,starts,late_carriers)
         reserved.update(attack_ends)
         for m in sorted(mice,key=lambda m: -(m.get("pocket") or {}).get("coins",0)):
             p = tuple(m["position"])

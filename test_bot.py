@@ -375,3 +375,12 @@ class GameTest(unittest.TestCase):
         desired=[(2,1),(3,1),(4,1),(5,1)]
         path=bot.rejoin_route((1,1),desired,5,{(3,1)},set())
         self.assertEqual(path,[(2,1),(2,0),(3,0),(4,0),(4,1)])
+
+    def test_carrier_can_finish_enemy_when_delivery_is_out_of_range(self):
+        a=self.arena()
+        a["mice"][0].update(facing="right",pocket={"coins":3})
+        a["enemy"]=[dict(id="rival",position=[3,1],hp=20,facing="right",seenBy=["a"])]
+        late=Planner((150,150)).plan(a,remaining=10)[0]["mice"][0]
+        early=Planner((150,150)).plan(a,remaining=300)[0]["mice"][0]
+        self.assertEqual(late.get("target"),"rival")
+        self.assertNotIn("target",early)
