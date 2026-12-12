@@ -75,6 +75,8 @@ class Planner:
         self.blocked_starts = {}
         self.last_turn = None
         self.last_positions = {}
+        self.last_cargo = {}
+        self.dropped_cargo = {}
         self.observed = Counter()
         self.targets = {}
         self.stranded = None
@@ -361,8 +363,20 @@ class Planner:
                 loot = self.items.setdefault(pos,Counter())
                 loot[key] += row[2] if key!="bags" and len(row)>2 else 1
                 self.item_seen[pos]=turn
-        for bag in a.get("bags") or []:
-            pos=tuple(bag["position"])
+        bags={tuple(bag["position"]):bag for bag in a.get("bags") or []}
+        occupied={tuple(m["position"]) for m in mice+[*(a.get("enemy") or [])]}
+        if self.last_turn==turn-1:
+            for outcome in a.get("moves") or []:
+                pos=tuple(outcome.get("position") or ())
+                cargo=self.last_cargo.get(outcome["mouseId"],0)
+                if (cargo and outcome.get("alive") is False
+                        and outcome.get("reason") in ("trap","dead") and pos in bags):
+                    self.dropped_cargo[pos]=cargo,turn+6
+        self.dropped_cargo={
+            pos:(cargo,until) for pos,(cargo,until) in self.dropped_cargo.items()
+            if until>=turn and pos not in occupied and (pos not in visible or pos in bags)
+        }
+        for pos,bag in bags.items():
             loot=self.items[pos]
             for item,key in (("coins","coins"),("cheese","cheese"),("belt","belts"),
                              ("armor","armors"),("cap","caps"),("boots","boots")):
@@ -439,6 +453,7 @@ class Planner:
         self.previous = {}
         self.last_turn = turn
         self.last_positions = {m["id"]:tuple(m["position"]) for m in mice}
+        self.last_cargo = {m["id"]:(m.get("pocket") or {}).get("coins",0) for m in mice}
     def restore(self, frame):
         a=frame["arena"]
         self.observe(a)
@@ -638,6 +653,8 @@ class Planner:
                 if cost!=costs[q]: continue
                 loot = self.items.get(q,{})
                 gain = 15*min(cap-coins,loot.get("coins",0))
+                if loot.get("bags") and q in self.dropped_cargo:
+                    gain+=10*min(cap-coins,self.dropped_cargo[q][0])
                 age=turn-self.item_seen.get(q,turn)
                 survival_gain=0
                 if not cheese and loot.get("cheese"):

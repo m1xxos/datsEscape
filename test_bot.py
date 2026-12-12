@@ -467,3 +467,16 @@ class GameTest(unittest.TestCase):
         a.update(turnNo=4,moves=[dict(mouseId="a",steps=0,position=[2,1],reason="collision")])
         action=bot.plan(a)[0]["mice"][0]
         self.assertNotEqual((action.get("path") or [None])[0],(3,1))
+
+    def test_remembers_coins_in_visible_bag_after_confirmed_death(self):
+        a=self.arena()
+        a["mice"][0]["pocket"]={"coins":4}
+        bot=Planner()
+        bot.observe(a)
+        a.update(turnNo=4,mice=[],bags=[{"position":[2,1]}],
+                 moves=[dict(mouseId="a",position=[2,1],alive=False,reason="trap")])
+        bot.observe(a)
+        self.assertEqual(bot.dropped_cargo[(2,1)],(4,10))
+        a.update(turnNo=5,bags=[],moves=[])
+        bot.observe(a)
+        self.assertFalse(bot.dropped_cargo)
