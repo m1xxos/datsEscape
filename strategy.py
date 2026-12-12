@@ -892,8 +892,11 @@ class Planner:
                             drift=abs(desired_radius-radial(cell))
                             return arc*corridor_radius+drift
                         start_entrance_cost=entrance_cost(p)
-                        # Late arrivals can still search inward for a shorter path.
-                        if start_entrance_cost+approach_routes[entrance]>remaining*speed:
+                        # A partial approach cannot justify crossing half the map
+                        # along a resource-poor rim when there is time to scout inward.
+                        route_length=start_entrance_cost+approach_routes[entrance]
+                        detour_limit=math.inf if approach_routes is exit_distances else 2*origin_distance
+                        if route_length>min(remaining*speed,detour_limit):
                             entrance=None
                     route_remaining=approach_routes.get(p)
                     # On long trips, accept a longer approach to a frontier
