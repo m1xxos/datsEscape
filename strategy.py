@@ -638,7 +638,7 @@ class Planner:
         if not mice:
             return {"roundId":self.round,"turnNo":turn,"mice":[]}, []
         # Assume nonnegative coordinates and a square enclosing the circular maze.
-        bound = max(max(p) for p in self.floor | self.walls)
+        bound = 0 if self.map_size or self.override else max(max(p) for p in self.floor | self.walls)
         anchor = self.current_center(bound)
         center = self.exit_target(anchor)
         carrying=any((m.get("pocket") or {}).get("coins") for m in mice)
@@ -752,7 +752,8 @@ class Planner:
         reserved, goals, commands, notes = set(), set(), [], []
         scout_goals = set()
         scout_steps = Counter()
-        frontier_openings = {}
+        # All mice share the same terrain for this turn. Costs and reservations stay individual.
+        neighbors_by_cell = {}
         # Permit a finishing strike when even an unobstructed route cannot
         # deliver the cargo, allowing for error in the estimated exit.
         late_carriers = {
@@ -813,44 +814,52 @@ class Planner:
             while queue and len(costs)<(5000 if scouting_exit and not choices else 2400):
                 cost,q = heapq.heappop(queue)
                 if cost!=costs[q]: continue
-                loot = self.items.get(q,{})
-                gain = 15*min(cap-coins,loot.get("coins",0))
-                if loot.get("bags") and q in self.dropped_cargo:
-                    gain+=10*min(cap-coins,self.dropped_cargo[q][0])
-                age=turn-self.item_seen.get(q,turn)
-                survival_gain=0
-                if not cheese and loot.get("cheese"):
-                    value=42 if critical else 26 if fragile else 8
-                    survival_gain+=value*max(.15,1-age/(100 if critical else 34))
-                gain += sum(value for item,slot,value in (("boots","boots",22),("belts","belt",10),("armors","armor",7),("caps","cap",6)) if loot.get(item) and not gear.get(slot))
-                if fragile and loot.get("caps"):
-                    survival_gain+=19*max(.15,1-age/(100 if critical else 34))
-                if loot.get("bags"):
-                    if not self.visits[q]:
-                        missing_priority_gear=not gear.get("boots") or not gear.get("cap")
-                        gain += 15 if missing_priority_gear or critical else 7
-                    else:
-                        gain += 2
-                gain = gain*max(.1,1-age/34)+survival_gain
-                progress = origin_distance-distance(q,center)
-                if q not in frontier_openings:
-                    neighbors=(add(q,direction) for direction in DIR.values())
-                    frontier_openings[q]=sum(
-                        self.within_arena(r) and r not in self.floor and r not in self.walls and (q,r) not in self.blocked
-                        for r in neighbors
-                    )
-                openings=frontier_openings[q]
+                loot = self.items.get(q)
+                gain = 0
+                if loot:
+                    gain = 15*min(cap-coins,loot.get("coins",0))
+                    if loot.get("bags") and q in self.dropped_cargo:
+                        gain+=10*min(cap-coins,self.dropped_cargo[q][0])
+                    age=turn-self.item_seen.get(q,turn)
+                    survival_gain=0
+                    if not cheese and loot.get("cheese"):
+                        value=42 if critical else 26 if fragile else 8
+                        survival_gain+=value*max(.15,1-age/(100 if critical else 34))
+                    gain += sum(value for item,slot,value in (("boots","boots",22),("belts","belt",10),("armors","armor",7),("caps","cap",6)) if loot.get(item) and not gear.get(slot))
+                    if fragile and loot.get("caps"):
+                        survival_gain+=19*max(.15,1-age/(100 if critical else 34))
+                    if loot.get("bags"):
+                        if not self.visits[q]:
+                            missing_priority_gear=not gear.get("boots") or not gear.get("cap")
+                            gain += 15 if missing_priority_gear or critical else 7
+                        else:
+                            gain += 2
+                    gain = gain*max(.1,1-age/34)+survival_gain
+                if q not in neighbors_by_cell:
+                    edges=[]
+                    openings=0
+                    for d in DIR.values():
+                        r=add(q,d)
+                        if not self.within_arena(r) or r in self.walls or (q,r) in self.blocked:
+                            continue
+                        known=r in self.floor
+                        edges.append((d,r,known))
+                        if not known:
+                            openings+=1
+                    neighbors_by_cell[q]=edges,openings
+                edges,openings=neighbors_by_cell[q]
                 frontier = openings>0
-                discovery = (6+2*openings)/(1+.15*self.observed[q]) if frontier else 0
-                reward = gain + discovery + max(-20,min(24,progress))*(1.4 if coins else .8)
-                reason = "добыча" if gain else "разведка"
-                if q==center:
-                    reward = 1+15*coins + (32 if coins and remaining<25 else 0)
-                    reason = "выход"
                 shared_exit = q==center and coins and cost>speed
                 route_step=(route_remaining is not None and cost<=2*speed
                             and approach_routes.get(q,math.inf)<route_remaining)
                 if q!=p and (q not in goals or shared_exit) and (gain or frontier or q==center or route_step):
+                    progress = origin_distance-distance(q,center)
+                    discovery = (6+2*openings)/(1+.15*self.observed[q]) if frontier else 0
+                    reward = gain + discovery + max(-20,min(24,progress))*(1.4 if coins else .8)
+                    reason = "добыча" if gain else "разведка"
+                    if q==center:
+                        reward = 1+15*coins + (32 if coins and remaining<25 else 0)
+                        reason = "выход"
                     spread = min((distance(q,g) for g in goals),default=10)
                     score = (reward-min(16,3*self.visits[q])-max(0,5-spread))/(1+cost/speed)
                     if q==center and (coins>=cap or (coins and remaining<25)):
@@ -862,14 +871,12 @@ class Planner:
                     elif not gain and not frontier and self.visits[q]:
                         score -= 3
                     choices.append((score,q,reason))
-                for d in DIR.values():
-                    r = add(q,d)
+                for d,r,known in edges:
                     if q==p and (m["id"],p,r) in self.blocked_starts: continue
-                    if not self.within_arena(r) or r in self.walls or (q,r) in self.blocked: continue
                     # Route around known active traps before choosing a distant goal.
                     if r in unsafe and r in self.traps and turn>=self.traps[r]: continue
-                    if r not in self.floor:
-                        if r not in self.walls and r not in goals and r not in parents:
+                    if not known:
+                        if r not in goals and r not in parents:
                             parents[r]=q
                             value=(7+max(-4,min(20,.8*(origin_distance-distance(r,center)))))/(1+(cost+2)/speed)
                             # A blind step alongside a continuous wall often hits its next tile.
