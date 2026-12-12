@@ -26,6 +26,7 @@ def summarize_frames(records):
     seen_events = set()
     explored=set()
     closest_loaded=None
+    closest_scout=None
     for frame in records:
         a=frame["arena"]
         cargo={m["id"]:(m.get("pocket") or {}).get("coins",0) for m in a.get("mice") or []}
@@ -35,10 +36,10 @@ def summarize_frames(records):
         if size:
             center=tuple((n-1)//2 for n in size)
             for m in a.get("mice") or []:
-                if not cargo[m["id"]]:
-                    continue
                 distance=math.dist(center,m["position"])
-                if closest_loaded is None or distance<closest_loaded["distance"]:
+                if closest_scout is None or distance<closest_scout["distance"]:
+                    closest_scout=dict(distance=distance,position=m["position"],turn=a["turnNo"])
+                if cargo[m["id"]] and (closest_loaded is None or distance<closest_loaded["distance"]):
                     closest_loaded=dict(distance=distance,position=m["position"],
                                         coins=cargo[m["id"]],turn=a["turnNo"])
         moves=a.get("moves") or []
@@ -81,7 +82,7 @@ def summarize_frames(records):
         frames+=1
     return dict(frames=frames,missing_turns=missed,status=statuses,observed_steps=steps,
                 observed_coin_increases=gained,peak_squad_cargo=peak,confirmed_deaths=deaths,
-                explored_cells=len(explored),closest_loaded=closest_loaded,
+                explored_cells=len(explored),closest_scout=closest_scout,closest_loaded=closest_loaded,
                 last_observed_coins_on_death=lost_cargo,event_lines=event_lines,
                 score_from_logged_events=round_score,outcomes=outcomes,actions=actions,
                 accepted_combat_commands=combat_commands)

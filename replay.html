@@ -72,7 +72,7 @@ function draw(){
  ctx.beginPath();ctx.moveTo(...xy(m.position));for(const p of path)ctx.lineTo(...xy(p));ctx.strokeStyle='#e3ffee';ctx.lineWidth=2;ctx.stroke()
  ctx.fillStyle='black';ctx.font=Math.max(9,s*.6)+'px sans-serif';ctx.fillText(i+1,...xy(m.position))
  const n=notes.find(n=>n.id===m.id),result=(a.moves||[]).find(v=>v.mouseId===m.id)
- const el=document.createElement('p');el.textContent='#'+(i+1)+' · '+m.hp+' HP · монет '+(m.pocket?.coins||0)+' · '+(n?.reason||'')+' '+(n?.goal||'')+' · прошлый ход: '+(result?.reason||result?.action||'—');details.append(el)
+ const el=document.createElement('p');el.textContent='#'+(i+1)+(n?.leadScout?' · ведущий разведчик':'')+' · '+m.hp+' HP · монет '+(m.pocket?.coins||0)+' · '+(n?.reason||'')+' '+(n?.goal||'')+' · прошлый ход: '+(result?.reason||result?.action||'—');details.append(el)
  if(n?.alternatives?.length){
   const menu=document.createElement('details'), label=document.createElement('summary')
   label.textContent='Другие цели мыши '+(i+1)
