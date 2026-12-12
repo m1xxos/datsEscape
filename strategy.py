@@ -72,6 +72,7 @@ class Planner:
         self.previous = {}
         self.blocked = set()
         self.contested = {}
+        self.blocked_starts = {}
         self.last_turn = None
         self.last_positions = {}
         self.observed = Counter()
@@ -395,6 +396,7 @@ class Planner:
         if fresh and max(distance(mice[0]["position"],m["position"]) for m in mice)<=6:
             self.spawns.add(tuple(round(sum(m["position"][i] for m in mice)/5) for i in (0,1)))
         self.contested={q:until for q,until in self.contested.items() if until>=turn}
+        self.blocked_starts={key:until for key,until in self.blocked_starts.items() if until>=turn}
         ball_hits={e["mouseId"] for e in a.get("trapEvents") or [] if e["type"]=="ball" and "mouseId" in e}
         for m in mice:
             p = tuple(m["position"])
@@ -410,6 +412,9 @@ class Planner:
                 reason=move.get("reason")
                 if reason=="collision" and path:
                     self.contested[tuple(path[-1])]=turn+3
+                    if n==0:
+                        origin=tuple(move["position"])
+                        self.blocked_starts[move["mouseId"],origin,tuple(path[0])]=turn+2
                 if move.get("action") in ("dash","move"):
                     safe_count=n-1 if reason in ("trap","teleport") else n
                     traveled=[tuple(q) for q in path[:max(0,safe_count)]]
@@ -676,6 +681,7 @@ class Planner:
                     choices.append((score,q,reason))
                 for d in DIR.values():
                     r = add(q,d)
+                    if q==p and (m["id"],p,r) in self.blocked_starts: continue
                     if not self.within_arena(r) or r in self.walls or (q,r) in self.blocked: continue
                     if r not in self.floor:
                         if r not in self.walls and r not in goals and r not in parents:
@@ -866,7 +872,8 @@ class Planner:
                     direction = next((name for name,d in DIR.items() if self.within_arena(add(p,d)) and add(p,d) not in self.floor and add(p,d) not in self.walls and (p,add(p,d)) not in self.blocked),None)
                     if direction:
                         q=add(p,DIR[direction])
-                        if q not in reserved and q not in occupied and danger[q]<18:
+                        if (q not in reserved and q not in occupied and danger[q]<18
+                                and (m["id"],p,q) not in self.blocked_starts):
                             path=[q]
                             cmd["path"]=path
                     if not path:

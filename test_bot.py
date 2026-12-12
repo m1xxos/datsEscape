@@ -458,3 +458,12 @@ class GameTest(unittest.TestCase):
         bot.teleports.add((2,1))
         move,_=bot.plan(a)
         self.assertNotIn((2,1),move["mice"][0].get("path",[]))
+
+    def test_zero_step_collision_tries_another_start(self):
+        a=self.arena()
+        a["mice"][0]["position"]=[2,1]
+        bot=Planner((50,1))
+        bot.plan(a)
+        a.update(turnNo=4,moves=[dict(mouseId="a",steps=0,position=[2,1],reason="collision")])
+        action=bot.plan(a)[0]["mice"][0]
+        self.assertNotEqual((action.get("path") or [None])[0],(3,1))
