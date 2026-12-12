@@ -710,6 +710,7 @@ class Planner:
             occupied = (starts-{p}) | enemy_positions
             speed = m.get("speed",BASE_SPEED)
             origin_distance=distance(p,center)
+            route_remaining=approach_routes.get(p)
             pocket = m.get("pocket") or {}
             coins, cheese = pocket.get("coins",0), pocket.get("cheese",0)
             gear = m.get("equipment") or {}
@@ -770,7 +771,9 @@ class Planner:
                     reward = 1+15*coins + (32 if coins and remaining<25 else 0)
                     reason = "выход"
                 shared_exit = q==center and coins and cost>speed
-                if q!=p and (q not in goals or shared_exit) and (gain or frontier or q==center):
+                route_step=(route_remaining is not None and cost<=2*speed
+                            and approach_routes.get(q,math.inf)<route_remaining)
+                if q!=p and (q not in goals or shared_exit) and (gain or frontier or q==center or route_step):
                     spread = min((distance(q,g) for g in goals),default=10)
                     score = (reward-min(16,3*self.visits[q])-max(0,5-spread))/(1+cost/speed)
                     if q==center and (coins>=cap or (coins and remaining<25)):
@@ -905,7 +908,6 @@ class Planner:
                         entry_budget=20*speed  # Leave most of the trip for exploration and delivery.
                         if start_entrance_cost>entry_budget or route_length>min(remaining*speed,detour_limit):
                             entrance=None
-                    route_remaining=approach_routes.get(p)
                     # On long trips, accept a longer approach to a frontier
                     # that opens a new route toward the exit.
                     approach_weight=.4 if origin_distance>40 else .7

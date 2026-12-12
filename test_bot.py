@@ -621,3 +621,16 @@ class GameTest(unittest.TestCase):
                      mice=[dict(id="new",hp=100,speed=8,position=(730,411))])
         _,notes=planner.plan(arena)
         self.assertIsNone(notes[0]["routeEntrance"])
+
+    def test_followup_squad_advances_along_already_mapped_corridor(self):
+        floor=[(x,411) for x in range(90,401)]
+        walls=[(x,y) for x,_ in floor for y in (410,412)]+[(89,411),(401,411)]
+        arena=dict(roundId="rim",turnNo=3,size=(823,823),walls=walls,cells=floor,
+                   mice=[dict(id="new",hp=100,speed=8,position=(100,411))])
+        planner=Planner(reuse_route=True)
+        planner.observe(dict(arena,turnNo=1,mice=[dict(id="old",position=(400,411))]))
+        planner.safe_steps.add((400,411))
+        planner.observe(dict(arena,turnNo=2,mice=[]))
+        move,notes=planner.plan(arena)
+        self.assertEqual(notes[0]["routeRemaining"],300)
+        self.assertEqual(move["mice"][0]["path"],[(x,411) for x in range(101,109)])
