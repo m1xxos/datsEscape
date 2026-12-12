@@ -228,6 +228,46 @@ class GameTest(unittest.TestCase):
         move,_=Planner((50,50)).plan(a)
         self.assertEqual(move["mice"][0]["heal"],2)
 
+    def test_one_cheese_courier_leaves_visible_sweep_before_healing(self):
+        a=self.arena()
+        a["mice"][0].update(hp=25,pocket={"cheese":1,"coins":4})
+        a["traps"]=[dict(type="ball",position=[1,1],facing="right")]
+        a["walls"].remove([1,2])
+        a["cells"].append([1,2])
+        bot=Planner((50,50),combat=True,cohesion=True)
+        move,_=bot.plan(a)
+        self.assertEqual(move["mice"][0]["path"],[(1,2)])
+        a.update(turnNo=4,traps=[])
+        a["mice"][0]["position"]=[1,2]
+        self.assertEqual(bot.plan(a)[0]["mice"][0]["heal"],1)
+
+    def test_ball_escape_does_not_enter_known_hatch(self):
+        a=self.arena()
+        a["mice"][0].update(hp=25,pocket={"cheese":1,"coins":4})
+        a["traps"]=[dict(type="ball",position=[0,1],facing="right")]
+        a["walls"].remove([1,2])
+        a["cells"].append([1,2])
+        bot=Planner((50,50))
+        bot.observe(a)
+        bot.traps[(1,2)]=3
+        a["turnNo"]=4
+        self.assertEqual(bot.plan(a)[0]["mice"][0]["heal"],1)
+
+    def test_hidden_hit_near_center_requires_consecutive_observations(self):
+        for gap in (1,2):
+            a=self.arena()
+            a.update(cells=[[428,421],[428,420],[427,420]],walls=[],coins=[])
+            a["mice"][0].update(position=[428,421],speed=10,pocket={"cheese":1,"coins":7})
+            bot=Planner((411,411))
+            bot.observe(a)
+            a["turnNo"]+=gap
+            a["mice"][0]["hp"]=25
+            cmd=bot.plan(a)[0]["mice"][0]
+            if gap==1:
+                self.assertEqual(cmd["path"],[(428,420),(427,420)])
+            else:
+                self.assertEqual(cmd["heal"],1)
+
     def test_respawn_sample_excludes_group_movement(self):
         a=self.arena()
         a["mice"]=[dict(id=str(i),position=[i+1,1],hp=100,facing="up") for i in range(5)]

@@ -81,6 +81,7 @@ class Planner:
         self.last_turn = None
         self.last_positions = {}
         self.last_cargo = {}
+        self.last_hp = {}
         self.recent_enemies = {}
         self.dropped_cargo = {}
         self.observed = Counter()
@@ -486,6 +487,9 @@ class Planner:
                         self.walls.add(obstacle)
         self.safe_steps.difference_update(self.traps)
         self.previous = {}
+        self.recent_hits = {m["id"] for m in mice if self.last_turn==turn-1
+                            and self.last_hp.get(m["id"],0)-m.get("hp",100)==75}
+        self.last_hp = {m["id"]:m.get("hp",100) for m in mice}
         self.last_turn = turn
         self.last_positions = {m["id"]:tuple(m["position"]) for m in mice}
         self.last_cargo = {m["id"]:(m.get("pocket") or {}).get("coins",0) for m in mice}
@@ -572,6 +576,38 @@ class Planner:
                 distances[predecessor]=distances[q]+1
                 queue.append(predecessor)
         return distances
+
+    def escape_ball(self, mid, p, speed, center, danger, following, occupied, turn):
+        # A visible sweep is a direct threat. After an unseen 75 HP hit near
+        # the exit, a short diagonal displacement clears both possible axes.
+        visible_hit = any(seen==turn and p in self.ball_sweep(b,d)[0]
+                          for (b,d),seen in self.ball_tracks.items())
+        hidden_hit = (mid in self.recent_hits and distance(p,center)<=5*speed
+                      and not any(distance(p,b)<=6 for b,_ in self.ball_tracks))
+        if not (visible_hit or hidden_hit):
+            return []
+        options=[]
+        queue=deque([(p,[])])
+        seen={p}
+        while queue:
+            pos,path=queue.popleft()
+            if len(path)>=min(speed,4 if visible_hit else 2):
+                continue
+            for d in DIR.values():
+                q=add(pos,d)
+                if (q in seen or q not in self.floor or q in self.walls or q in occupied
+                        or q in self.traps or danger[q] or (pos,q) in self.blocked
+                        or (mid,pos,q) in self.blocked_starts):
+                    continue
+                seen.add(q)
+                steps=path+[q]
+                queue.append((q,steps))
+                if q in following or (hidden_hit and not visible_hit and
+                        (q[0]==p[0] or q[1]==p[1])):
+                    continue
+                risk=sum(cell not in self.safe_steps for cell in steps)
+                options.append((q!=center,risk,len(steps),distance(q,center),steps))
+        return min(options)[-1] if options else []
 
     def plan(self, a, remaining=900):
         self.observe(a)
@@ -882,7 +918,16 @@ class Planner:
                             score=max(score*.6,loot_value) if loot_value>=direct_value else min(score,loot_value)
                     ranked.append((score,q,r))
                 choices=ranked
-            if cheese and (hp<=50 or (fragile and (coins or near_ball) and not can_evacuate)):
+            escape=[]
+            if coins and critical and hp<=25 and cheese==1:
+                escape=self.escape_ball(m["id"],p,speed,center,danger,next_ball_path,
+                                        occupied|reserved,turn)
+            if escape:
+                path=escape
+                goal=path[-1]
+                cmd["path"]=path
+                reason="уход от шара"
+            elif cheese and (hp<=50 or (fragile and (coins or near_ball) and not can_evacuate)):
                 cmd["heal"]=2 if fragile and coins and hp<=25 and cheese>=2 else 1
                 reason="лечение"
             elif defense:
