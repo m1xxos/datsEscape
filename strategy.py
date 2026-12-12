@@ -888,6 +888,9 @@ class Planner:
                             drift=abs(desired_radius-radial(cell))
                             return arc*rim_radius+drift
                         start_entrance_cost=entrance_cost(p)
+                        # Late arrivals can still search inward for a shorter path.
+                        if start_entrance_cost+approach_routes[entrance]>remaining*speed:
+                            entrance=None
                     route_remaining=approach_routes.get(p)
                     # On long trips, accept a longer approach to a frontier
                     # that opens a new route toward the exit.
