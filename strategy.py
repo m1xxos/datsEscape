@@ -343,6 +343,11 @@ class Planner:
                 self.traps[tuple(e["position"])] = turn+5
         fresh = (not self.had_mice and len(mice)==5 and
                  all(m.get("hp")==100 and not m.get("immunityTurns") for m in mice))
+        if mice and not self.had_mice:
+            self.targets.clear()
+            self.recent_positions.clear()
+            self.recent_steps.clear()
+            self.stranded=None
         self.had_mice=bool(mice)
         if fresh and max(distance(mice[0]["position"],m["position"]) for m in mice)<=6:
             self.spawns.add(tuple(round(sum(m["position"][i] for m in mice)/5) for i in (0,1)))

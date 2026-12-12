@@ -411,3 +411,17 @@ class GameTest(unittest.TestCase):
         bot.observe(a)
         self.assertNotIn((2,1),bot.safe_steps)
         self.assertIn((3,1),bot.safe_steps)
+
+    def test_respawn_keeps_map_but_clears_old_goals(self):
+        a=self.arena()
+        bot=Planner((50,1))
+        bot.plan(a)
+        self.assertIn("a",bot.targets)
+        self.assertIn((9,1),bot.floor)
+        bot.observe(dict(roundId=a["roundId"],turnNo=4,mice=[]))
+        a.update(turnNo=9,cells=[],walls=[])
+        a["mice"][0]["position"]=[2,1]
+        bot.observe(a)
+        self.assertNotIn("a",bot.targets)
+        self.assertEqual(list(bot.recent_positions["a"]),[(2,1)])
+        self.assertIn((9,1),bot.floor)
