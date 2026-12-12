@@ -693,8 +693,14 @@ class Planner:
         ordered_mice=sorted(mice,key=lambda m: -(m.get("pocket") or {}).get("coins",0))
         formation_anchor=None
         if self.cohesion and len(mice)>=2:
-            leader=ordered_mice[0] if carrying else next(
-                (m for m in mice if m["id"]==lead_scout),ordered_mice[0])
+            leader=ordered_mice[0]
+            scout=next((m for m in mice if m["id"]==lead_scout),None)
+            surveying=self.reuse_route and self.expeditions==1
+            leader_coins=(leader.get("pocket") or {}).get("coins",0)
+            if scout is not None and (not carrying or (
+                    surveying and leader_coins<=2 and
+                    radial(tuple(leader["position"]))-radial(tuple(scout["position"]))>=BASE_SPEED)):
+                leader=scout
             ordered_mice.remove(leader)
             ordered_mice.insert(0,leader)
         for m in ordered_mice:
