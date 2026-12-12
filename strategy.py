@@ -1072,5 +1072,6 @@ class Planner:
             commands.append(cmd)
             notes.append(dict(id=m["id"],goal=goal,reason=reason,center=anchor,exitCandidate=center,
                               leadScout=m["id"]==lead_scout, routeEntrance=entrance,
+                              routeRemaining=approach_routes.get(p),
                               alternatives=[(round(v,1),q,r) for v,q,r in sorted(choices,reverse=True)[:3]]))
         return {"roundId":self.round,"turnNo":turn,"mice":commands},notes
