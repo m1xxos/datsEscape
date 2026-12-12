@@ -727,6 +727,8 @@ class Planner:
                     r = add(q,d)
                     if q==p and (m["id"],p,r) in self.blocked_starts: continue
                     if not self.within_arena(r) or r in self.walls or (q,r) in self.blocked: continue
+                    # Route around known active traps before choosing a distant goal.
+                    if r in unsafe and r in self.traps and turn>=self.traps[r]: continue
                     if r not in self.floor:
                         if r not in self.walls and r not in goals and r not in parents:
                             parents[r]=q
